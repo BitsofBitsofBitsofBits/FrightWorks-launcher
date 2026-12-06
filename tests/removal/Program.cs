@@ -1,6 +1,6 @@
-// The setup step's "Remove the installed FrightWorks" (launcher/InstalledRemoval.cs) against a made-up installed game
+// The setup step's "Remove the installed FrightWorks" (InstalledRemoval.cs) against a made-up installed game
 // and portable copy in a scratch folder, with a stand-in uninstaller: the real one is never run.
-// dotnet run --project tools\launcher-removal-tests\LauncherRemovalTests.csproj -c Release -- <scratch folder>
+// dotnet run --project launcher\tests\removal\LauncherRemovalTests.csproj -c Release -- <scratch folder>
 using FrightWorks;
 
 static class LauncherRemovalTests

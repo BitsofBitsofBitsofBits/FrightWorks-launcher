@@ -9,10 +9,10 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- The launcher's patch code on its own, with no window: runs anywhere dotnet does. ModPatchPanel is the window's part. -->
-    <Compile Include="..\..\launcher\ModPatches\*.cs" Exclude="..\..\launcher\ModPatches\ModPatchPanel.cs" LinkBase="ModPatches" />
+    <Compile Include="..\..\ModPatches\*.cs" Exclude="..\..\ModPatches\ModPatchPanel.cs" LinkBase="ModPatches" />
     <!-- The PS2 cutscene copy (also no window code). -->
-    <Compile Include="..\..\launcher\Ps2Cutscenes.cs" Link="Ps2Cutscenes.cs" />
-    <Compile Include="..\..\launcher\XboxTextures.cs" Link="XboxTextures.cs" />
-    <Compile Include="..\..\launcher\XboxAudio.cs" Link="XboxAudio.cs" />
+    <Compile Include="..\..\Ps2Cutscenes.cs" Link="Ps2Cutscenes.cs" />
+    <Compile Include="..\..\XboxTextures.cs" Link="XboxTextures.cs" />
+    <Compile Include="..\..\XboxAudio.cs" Link="XboxAudio.cs" />
   </ItemGroup>
 </Project>

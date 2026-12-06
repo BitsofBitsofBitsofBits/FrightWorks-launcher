@@ -9,9 +9,9 @@ using FrightWorks.ModPatches;
 //   --disc DIR                      every level rebuilds byte for byte
 //   --export DIR WORK               adds generated assets to every level; writes the hashes and the assets for reference.py
 //   --recipe MOD --disc DIR --expect SHA [--level NAME]   builds one mod and compares the result
-//   --ps2 ISO DISC USERDATA        copies a PS2 or Xbox disc's cutscenes (launcher/Ps2Cutscenes.cs) into USERDATA/ps2/cutscenes
-//   --xbox-textures ISO DISC USERDATA  writes an Xbox disc's textures (launcher/XboxTextures.cs) into USERDATA/xbox/textures
-//   --xbox-audio ISO DISC USERDATA  writes an Xbox disc's sound (launcher/XboxAudio.cs) into USERDATA/xbox/audio
+//   --ps2 ISO DISC USERDATA        copies a PS2 or Xbox disc's cutscenes (Ps2Cutscenes.cs) into USERDATA/ps2/cutscenes
+//   --xbox-textures ISO DISC USERDATA  writes an Xbox disc's textures (XboxTextures.cs) into USERDATA/xbox/textures
+//   --xbox-audio ISO DISC USERDATA  writes an Xbox disc's sound (XboxAudio.cs) into USERDATA/xbox/audio
 return args.Length > 0 && args[0] == "--export" ? DiscModes.Export(args[1], args[2])
      : args.Contains("--recipe") ? DiscModes.Recipe(args)
      : args.Length > 0 && args[0] == "--disc" ? DiscModes.RoundTrip(args[1])

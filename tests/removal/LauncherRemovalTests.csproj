@@ -8,6 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia.BuildServices" Version="11.3.2" ExcludeAssets="all" PrivateAssets="all" />
-    <ProjectReference Include="..\..\launcher\FrightWorks.Launcher.csproj" />
+    <ProjectReference Include="..\..\FrightWorks.Launcher.csproj" />
   </ItemGroup>
 </Project>

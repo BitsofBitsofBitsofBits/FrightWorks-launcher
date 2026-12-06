@@ -1,7 +1,8 @@
-"""Repeats `HipPatchTests --export DISC WORK` with tools/debug/game/hipedit.py: the two must agree byte for byte.
+"""Repeats `HipPatchTests --export DISC WORK` with the game repo's tools/debug/game/hipedit.py: the two must agree
+byte for byte. The game repo is the folder above this repo (it has it as its launcher/ submodule), or GAME_REPO.
 
-    dotnet run --project tools/hip-patch-tests -- --export DISC WORK
-    python tools/hip-patch-tests/reference.py DISC WORK
+    dotnet run --project launcher/tests/hip-patch -- --export DISC WORK
+    python launcher/tests/hip-patch/reference.py DISC WORK
 
 WORK holds only generated assets and hashes, but it is built from a real disc: keep it in a git-ignored folder.
 """
@@ -10,7 +11,8 @@ import os
 import sys
 
 disc, work = sys.argv[1:3]
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "debug", "game"))
+game_repo = os.environ.get("GAME_REPO") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
+sys.path.insert(0, os.path.join(game_repo, "tools", "debug", "game"))
 from hipedit import Hip, xstrhash  # noqa: E402
 
 

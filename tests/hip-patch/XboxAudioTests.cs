@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using FrightWorks;
 using HipPatchTests;
 
-// The launcher's Xbox sound copy (launcher/XboxAudio.cs) on an Xbox disc image and a GameCube disc made in code.
+// The launcher's Xbox sound copy (XboxAudio.cs) on an Xbox disc image and a GameCube disc made in code.
 static partial class Tests
 {
     static void XboxAudioCopy()

@@ -4,13 +4,13 @@ using FrightWorks;
 using FrightWorks.ModPatches;
 using HipPatchTests;
 
-// The launcher's Xbox texture copy (launcher/XboxTextures.cs) on textures, an Xbox disc image and a GameCube disc made
+// The launcher's Xbox texture copy (XboxTextures.cs) on textures, an Xbox disc image and a GameCube disc made
 // in code.
 static partial class Tests
 {
     static void XboxTextureCopy()
     {
-        // XXH64: the published values for "" and "abc", and longer inputs (the 32-byte loop) from tools/debug/texhunt/gxtex.py.
+        // XXH64: the published values for "" and "abc", and longer inputs (the 32-byte loop) from the game repo's tools/debug/texhunt/gxtex.py.
         Check("XXH64 empty", XboxTextures.XxHash64(ReadOnlySpan<byte>.Empty) == 0xEF46DB3751D8E999);
         Check("XXH64 abc", XboxTextures.XxHash64("abc"u8) == 0x44BC2CF5AD770999);
         Check("XXH64 37 bytes", XboxTextures.XxHash64(Enumerable.Range(0, 37).Select(i => (byte)i).ToArray()) == 0xD93FA2DFEE5C24C9);

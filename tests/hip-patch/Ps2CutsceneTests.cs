@@ -4,7 +4,7 @@ using FrightWorks;
 using FrightWorks.ModPatches;
 using HipPatchTests;
 
-// The launcher's cutscene copy (launcher/Ps2Cutscenes.cs) on PS2 and Xbox disc images and a GameCube disc made in code.
+// The launcher's cutscene copy (Ps2Cutscenes.cs) on PS2 and Xbox disc images and a GameCube disc made in code.
 static partial class Tests
 {
     static void Ps2CutsceneCopy()
