@@ -5,9 +5,9 @@ namespace FrightWorks;
 // RecompLauncher's setup step (recomplauncher.json "prepare"; https://recomplauncher.com). It runs this exe with no window
 // after it has checked the player's disc image, again whenever the player picks another copy, and after every update
 // (the disc is unpacked again only for another image: <disc folder>.source records which one it came from):
-//   FrightWorks-No100F-Launcher.exe --prepare --game=<image>
+//   <ExePrefix>-Launcher.exe --prepare --game=<image>   (no100f: FrightWorks-No100F-Launcher.exe)
 // It does what this launcher's first start and disc choice do, so the game can start straight away without it:
-// - copies the saves, settings and controls of an installed FrightWorks into a fresh portable copy (DataImport.Installed),
+// - copies the saves, settings and controls of the same game, installed, into a fresh portable copy (DataImport.Installed),
 // - extracts the disc into this game's disc folder (DataPaths.Disc) and points [paths] dvd_root at it,
 // - removes old shipped copies and fills the HDR keys from the display (Windows), as the launcher does at its start.
 // Texture packs stay this launcher's (Extras > Textures, maintainer 2026-11-25): the step never downloads one.
@@ -102,7 +102,7 @@ static class Prepare
         // is printed; it never fails the step.
         if (removeInstalled && OperatingSystem.IsWindows())
         {
-            Progress(0.97, "Removing the installed FrightWorks");
+            Progress(0.97, "Removing the installed " + GameProfile.Current.Name);
             var (target, why) = InstalledRemoval.Find(paths);
             string result = target == null ? why
                 : InstalledRemoval.Remove(target, paths, InstalledRemoval.RunUninstaller, InstalledRemoval.AnyRunningFrom);
@@ -126,7 +126,7 @@ static class Prepare
     static void ImportInstalled(DataPaths paths)
     {
         if (!DataImport.Fresh(paths) || DataImport.Installed(paths) is not { } source) return;
-        Progress(0.01, "Copying your saves and settings from the installed FrightWorks");
+        Progress(0.01, "Copying your saves and settings from the installed " + GameProfile.Current.Name);
         string result;
         try
         {

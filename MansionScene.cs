@@ -616,15 +616,15 @@ sealed class MansionScene : Control
         }
     }
 
-    // The title, top left in the sky: a small lilac FRIGHTWORKS over a big lime NIGHT OF / 100 FRIGHTS, the three lines
-    // centred on one axis. em is the big lines' size: 40 at most (the small line is 0.6 of it, the big lines 1.05 apart),
+    // The title, top left in the sky: a small lilac first line over big lime ones (no100f: FRIGHTWORKS over NIGHT OF /
+    // 100 FRIGHTS; game.json sceneTitle), the lines centred on one axis. em is the big lines' size: 40 at most (the small line is 0.6 of it, the big lines 1.05 apart),
     // smaller when the roofline comes down past the block.
     const double TitleX = 18, TitleY = 12, TitleMax = 40;
     static readonly Color TitleLilac = Color.Parse("#C9B8FF"), TitleLime = Color.Parse("#D8F25A"), TitleInk = Color.Parse("#1A0F2A");
-    static readonly string[] TitleLines = { "FRIGHTWORKS", "NIGHT OF", "100 FRIGHTS" };
+    static string[] TitleLines => GameProfile.Current.SceneTitle;
     static double TitleSize(int line, double em) => line == 0 ? em * 0.6 : em;
     static double TitleTop(int line, double em) => line == 0 ? 0 : em * 0.7 + (line - 1) * em * 1.05;
-    static double TitleHeight(double em) => em * (0.7 + 1.05 + 1.15);
+    static double TitleHeight(double em) => em * (0.7 + (TitleLines.Length - 2) * 1.05 + 1.15);
     static double TitleOutline(double em) => Math.Max(2, em * 0.1);  // half of it shows: about 2 px at full size
     static double TitleWidth(double em) =>
         Enumerable.Range(0, TitleLines.Length).Max(i => Skin.TextWidth(TitleLines[i], TitleSize(i, em))) + TitleOutline(em) + 8;

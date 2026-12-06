@@ -12,6 +12,8 @@ static class Program
         // an uninstall leaves them (DataPaths). In the zip and the dev tree this does nothing.
         Velopack.VelopackApp.Build().Run();
 
+        ModPatches.PatchBuilder.Enabled = GameProfile.Current.Has(GameProfile.ModPatches);
+
         // Headless: RecompLauncher's setup step (Prepare.cs).
         if (args.Length > 0 && args[0] == Prepare.Flag) return Prepare.Run(args);
 
@@ -19,7 +21,12 @@ static class Program
         if (args.Length > 0 && args[0] == PackJobs.Flag) return PackJobs.Run(args);
 
         // Headless: the PS2 and Xbox extras for the game's disc page (F10 > Extras > Discs; ExtrasJobs.cs).
-        if (args.Length > 0 && args[0] == ExtrasJobs.Flag) return ExtrasJobs.Run(args);
+        if (args.Length > 0 && args[0] == ExtrasJobs.Flag)
+        {
+            if (GameProfile.Current.Has(GameProfile.DiscExtras)) return ExtrasJobs.Run(args);
+            Console.Out.WriteLine("error This game has no PS2 or Xbox extras.");
+            return 1;
+        }
 
         // Headless: the mods for the game's mods page (F10 > Extras > Mods; ModJobs.cs).
         if (args.Length > 0 && args[0] == ModJobs.Flag) return ModJobs.Run(args);

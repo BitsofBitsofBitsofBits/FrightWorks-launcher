@@ -19,21 +19,9 @@ static class TexturePacks
     public sealed record Pack(string Folder, string Name, string Credit, string About, long ApproxBytes, string Url,
                               HashAlgorithmName HashKind, string Hash, string Archive);
 
-    // The menu pack has a lower number than Scooby-HD, so its menus and Creeper frames win over Scooby-HD's.
-    public static readonly Pack[] All =
-    {
-        new("50-scoobyhd", "Scooby-HD", "dogerki",
-            "Nearly every texture in the game redrawn at 6x with AI upscaling (1670 textures).",
-            604L << 20,
-            "https://archive.org/download/dolphin-scooby-doo-night-of-100-frights-hd-texture-pack/" +
-            "Dolphin%20Scooby%20Doo%20Night%20of%20100%20Frights%20HD%20Texture%20Pack.rar",
-            HashAlgorithmName.SHA1, "1E55E7F802BD0E5AD00538FB21D17A66417F723B", "rar"),
-        new("40-menu", "Menu pack", "Loneranger419",
-            "The menu screens (title, main menu, options, pause menu and maps) redrawn at 8x, and the HD Creeper window in the hub.",
-            53277774,
-            "https://archive.org/download/no100f-menu-pack-1.0.0/no100f-menu-pack-1.0.0.zip",
-            HashAlgorithmName.SHA256, "349AD55E74C68CCCB2BE66725676D543508CD46F1F2B4D2E3AD3568F85AD88D0", "zip"),
-    };
+    // The packs this game offers: game.json "texturePacks" (GameProfile). no100f's menu pack has a lower number than
+    // Scooby-HD, so its menus and Creeper frames win over Scooby-HD's. A game with none shows only the player's own packs.
+    public static Pack[] All => GameProfile.Current.TexturePacks;
 
     public static string Dir(string userData) => Path.Combine(userData, "texture_packs");
     // Downloads and unpacking happen beside texture_packs (same drive, so the finished folder is moved, not copied), not

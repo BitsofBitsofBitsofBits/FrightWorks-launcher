@@ -1,31 +1,45 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
-  <!-- The game this launcher is built for: a FrightWorks-no100f checkout, which has this repo as its launcher/
-       submodule, so the default is the folder above. It supplies the release version (version.props), the achievement
-       list and the build ID script. -p:GameRepo=<path> points a separate checkout of this repo at one. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The game this launcher is built for: a FrightWorks game checkout (FrightWorks-no100f, FrightWorks-unmasked), which
+       has this repo as its launcher/ submodule, so the default is the folder above. It supplies the game profile
+       (launcher-game/game.json: names, disc, folders, features; docs/game-profile.md), the release version
+       (version.props), its achievement list if it has one, and the build ID script. -p:GameRepo=<path> points a separate
+       checkout of this repo at one. -->
   <PropertyGroup>
     <GameRepo Condition="'$(GameRepo)' == ''">$(MSBuildThisFileDirectory)..</GameRepo>
     <GameRepo>$([System.IO.Path]::GetFullPath('$(GameRepo)'))</GameRepo>
   </PropertyGroup>
   <!-- <Version>: the game's release version, kept in one place in the game repo. -->
   <Import Project="$(GameRepo)/version.props" Condition="Exists('$(GameRepo)/version.props')" />
+  <!-- The few profile values MSBuild needs, read with a pattern (each of these keys appears once in game.json); the
+       launcher reads the rest at run time (GameProfile.cs). An icon.ico beside game.json replaces the FrightWorks one. -->
+  <PropertyGroup>
+    <GameProfile>$(GameRepo)/launcher-game/game.json</GameProfile>
+    <_GameJson Condition="Exists('$(GameProfile)')">$([System.IO.File]::ReadAllText('$(GameProfile)'))</_GameJson>
+    <GameExePrefix>$([System.Text.RegularExpressions.Regex]::Match($(_GameJson), '"exePrefix"\s*:\s*"([^"]*)"').Groups[1].Value)</GameExePrefix>
+    <GameTitle>$([System.Text.RegularExpressions.Regex]::Match($(_GameJson), '"title"\s*:\s*"([^"]*)"').Groups[1].Value)</GameTitle>
+    <GameAchievements>$([System.Text.RegularExpressions.Regex]::Match($(_GameJson), '"achievements"\s*:\s*"([^"]*)"').Groups[1].Value)</GameAchievements>
+    <GameIcon Condition="Exists('$(GameRepo)/launcher-game/icon.ico')">$(GameRepo)/launcher-game/icon.ico</GameIcon>
+    <GameIcon Condition="'$(GameIcon)' == ''">frightworks.ico</GameIcon>
+  </PropertyGroup>
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>FrightWorks-No100F-Launcher</AssemblyName>
+    <AssemblyName>$(GameExePrefix)-Launcher</AssemblyName>
     <RootNamespace>FrightWorks</RootNamespace>
-    <Product>FrightWorks: Night of 100 Frights</Product>
+    <Product>$(GameTitle)</Product>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <InvariantGlobalization>true</InvariantGlobalization>
     <DebugType>embedded</DebugType>
-    <ApplicationIcon>frightworks.ico</ApplicationIcon>
+    <ApplicationIcon>$(GameIcon)</ApplicationIcon>
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="$(GameRepo)/wiicompiled/runtime/include/no100f_achievement_catalog.inc" LogicalName="FrightWorks.achievement_catalog" />
+    <EmbeddedResource Include="$(GameProfile)" LogicalName="FrightWorks.game.json" />
+    <EmbeddedResource Include="$(GameRepo)/$(GameAchievements)" LogicalName="FrightWorks.achievement_catalog" Condition="'$(GameAchievements)' != ''" />
     <!-- The UI (Windows and Linux): Avalonia draws the whole window itself with Skia. -->
     <PackageReference Include="Avalonia" Version="12.1.5" />
     <PackageReference Include="Avalonia.Desktop" Version="12.1.5" />
@@ -54,7 +68,7 @@
     <EmbeddedResource Include="art\fog3.png" LogicalName="FrightWorks.fog3.png" />
     <EmbeddedResource Include="art\beam.png" LogicalName="FrightWorks.beam.png" />
     <EmbeddedResource Include="art\flare.png" LogicalName="FrightWorks.flare.png" />
-    <EmbeddedResource Include="frightworks.ico" LogicalName="FrightWorks.frightworks.ico" />
+    <EmbeddedResource Include="$(GameIcon)" LogicalName="FrightWorks.frightworks.ico" />
     <AvaloniaResource Include="fonts\LuckiestGuy-Regular.ttf" />
   </ItemGroup>
   <ItemGroup>
@@ -65,8 +79,11 @@
     <Compile Remove="tests\**" />
   </ItemGroup>
   <Target Name="FrightWorksGameRepo" BeforeTargets="PrepareForBuild">
-    <Error Condition="!Exists('$(GameRepo)/version.props') or !Exists('$(GameRepo)/wiicompiled/runtime/include/no100f_achievement_catalog.inc')"
-           Text="No FrightWorks-no100f checkout at $(GameRepo): build the launcher as that repo's launcher/ submodule, or pass -p:GameRepo=&lt;its path&gt;." />
+    <Error Condition="!Exists('$(GameRepo)/version.props') or !Exists('$(GameProfile)')"
+           Text="No FrightWorks game checkout at $(GameRepo) (it needs version.props and launcher-game/game.json): build the launcher as that repo's launcher/ submodule, or pass -p:GameRepo=&lt;its path&gt;." />
+    <Error Condition="'$(GameExePrefix)' == '' or '$(GameTitle)' == ''" Text="$(GameProfile) has no exePrefix or title." />
+    <Error Condition="'$(GameAchievements)' != '' and !Exists('$(GameRepo)/$(GameAchievements)')"
+           Text="$(GameProfile) names an achievement list that isn't there: $(GameAchievements)." />
   </Target>
   <!-- The build ID (footer pill) goes in InformationalVersion: the game's own rules and text, from the game repo's
        wiicompiled/runtime/cmake/build_info.cmake (release = clean checkout at tag v<Version>: just the version, else

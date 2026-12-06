@@ -793,6 +793,8 @@ sealed class MenuHeading : Control
     readonly string? hint;
     FormattedText? hintText;
 
+    internal string Title => title;
+
     public MenuHeading(string title, string? hint = null)
     {
         this.title = title;

@@ -16,14 +16,9 @@ namespace FrightWorks;
 // launcher lets go of Discord so the game's status shows.
 sealed class DiscordPresence : IDisposable
 {
-    // The "FrightWorks - No100F" Discord application; the game's default too (runtime_config.h).
-    public const string ClientId = "1575956576467165184";
-    const string GamePage = "https://frightworks.dev/games/no100f/";  // also where clicking the pictures goes
-    static readonly (string Label, string Url)[] Buttons =
-    {
-        ("Get the Recomp", GamePage),
-        ("Get it on RecompLauncher", "https://recomplauncher.com/game/frightworks-no100f"),
-    };
+    // The game's Discord application, art and buttons (game.json "discord"; no100f: the "FrightWorks - No100F" app, the
+    // game's default too in runtime_config.h). A game without one never connects.
+    static GameProfile.DiscordInfo? App => GameProfile.Current.Discord;
     static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(10);  // Discord not running: look again this often
 
     readonly long startedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -42,7 +37,7 @@ sealed class DiscordPresence : IDisposable
 
     void Update()
     {
-        bool want = enabled && !paused;
+        bool want = enabled && !paused && App != null;
         if (want == (running != null)) return;
         if (!want)
         {
@@ -65,7 +60,7 @@ sealed class DiscordPresence : IDisposable
                 await using var stream = await Connect(token);
                 if (stream != null)
                 {
-                    await WriteFrame(stream, 0, "{\"v\":1,\"client_id\":\"" + ClientId + "\"}", token);
+                    await WriteFrame(stream, 0, "{\"v\":1,\"client_id\":\"" + App!.AppId + "\"}", token);
                     using var ready = new CancellationTokenSource(TimeSpan.FromSeconds(2));
                     using var readyOrStop = CancellationTokenSource.CreateLinkedTokenSource(token, ready.Token);
                     var answer = await ReadFrame(stream, readyOrStop.Token);
@@ -161,6 +156,7 @@ sealed class DiscordPresence : IDisposable
 
     internal static string ActivityPayload(int pid, long startedAt)
     {
+        var app = App ?? throw new InvalidOperationException("This game has no Discord application.");
         using var buffer = new MemoryStream();
         using (var json = new Utf8JsonWriter(buffer))
         {
@@ -170,21 +166,24 @@ sealed class DiscordPresence : IDisposable
             json.WriteStartObject("args");
             json.WriteNumber("pid", pid);
             json.WriteStartObject("activity");
-            json.WriteString("name", "FrightWorks: Night of 100 Frights");  // the game's kActivityName
+            json.WriteString("name", GameProfile.Current.Title);  // the game's kActivityName
             json.WriteString("details", "In the launcher");
             json.WriteStartObject("assets");
-            json.WriteString("large_image", "frightworks-no100f-icon");
-            json.WriteString("large_text", "Night of 100 Frights");
-            json.WriteString("large_url", GamePage);
-            json.WriteString("small_image", "frightworks-pfp");
-            json.WriteString("small_text", "FrightWorks");
-            json.WriteString("small_url", GamePage);
+            json.WriteString("large_image", app.LargeImage);
+            json.WriteString("large_text", app.LargeText);
+            if (app.Url != null) json.WriteString("large_url", app.Url);  // where clicking the pictures goes
+            if (app.SmallImage != null)
+            {
+                json.WriteString("small_image", app.SmallImage);
+                if (app.SmallText != null) json.WriteString("small_text", app.SmallText);
+                if (app.Url != null) json.WriteString("small_url", app.Url);
+            }
             json.WriteEndObject();
             json.WriteStartObject("timestamps");
             json.WriteNumber("start", startedAt);
             json.WriteEndObject();
             json.WriteStartArray("buttons");
-            foreach (var (label, url) in Buttons)
+            foreach (var (label, url) in app.Buttons)
             {
                 json.WriteStartObject();
                 json.WriteString("label", label);
