@@ -7,8 +7,10 @@ namespace FrightWorks;
 // the layout the game reads (sys/ and files/).
 sealed class GcDisc : IDisposable
 {
-    public const string WantedId = "GIHE78";
-    public const int WantedRevision = 1;  // the port runs the v1.01 code; other revisions' main.dol differs
+    // The disc the game takes (game.json "disc"). no100f: GIHE78 revision 1, since the port runs the v1.01 code and other
+    // revisions' main.dol differs. A game without a revision takes any.
+    public static string WantedId => GameProfile.Current.Disc.Id;
+    public static int? WantedRevision => GameProfile.Current.Disc.Revision;
     readonly Container disc;
     public string GameId { get; }
     public string Title { get; }
@@ -32,8 +34,9 @@ sealed class GcDisc : IDisposable
     public string Problem()
     {
         if (!gameCube) return "That file is not a GameCube disc image (Wii, compressed .rvz/.nkit and other formats don't work: use a plain .iso or .ciso).";
-        if (GameId != WantedId) return $"That is {GameId} ({Title}), not Scooby-Doo! Night of 100 Frights for the USA ({WantedId}).";
-        if (Revision != WantedRevision) return $"That is Scooby-Doo! Night of 100 Frights version 1.0{Revision}. This port needs version 1.01 (revision {WantedRevision}).";
+        var want = GameProfile.Current.Disc;
+        if (GameId != want.Id) return $"That is {GameId} ({Title}), not {want.Name} for the {want.Region} ({want.Id}).";
+        if (want.Revision is int rev && Revision != rev) return $"That is {want.Name} version 1.0{Revision}. This port needs version 1.0{rev} (revision {rev}).";
         return "";
     }
 

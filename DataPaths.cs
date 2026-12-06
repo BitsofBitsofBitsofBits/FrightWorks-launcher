@@ -4,21 +4,21 @@
 // PortableRootDirectory, ApplicationDataDirectory, SavesDirectory, CaptureDirectory):
 // - Portable (the zip, and Play\ in the dev tree): data\portable.txt (Play\portable.txt) marks the folder; everything
 //   is in its UserData, the disc in data\Disc (the dev tree's shared Disc\), F2 / F3 beside the launcher.
-// - Installed (Velopack, %LOCALAPPDATA%\FrightWorks, replaced on update and deleted on uninstall): settings, logs,
-//   caches, the disc and mods in %LOCALAPPDATA%\FrightWorks-Data, saves in Saved Games\FrightWorks, F2 / F3 in
-//   Pictures\FrightWorks and Videos\FrightWorks.
+// - Installed (Velopack, %LOCALAPPDATA%\<packId>, replaced on update and deleted on uninstall): settings, logs, caches,
+//   the disc and mods in %LOCALAPPDATA%\<data folder>, saves in Saved Games\<user folder>, F2 / F3 in Pictures\<user
+//   folder> and Videos\<user folder>.
 // - On Linux the game without the marker (the AppImage, whose own folder is read only) keeps everything in
-//   $XDG_DATA_HOME/WiiCompiled (~/.local/share/WiiCompiled), saves in its Saves, F2 / F3 in Pictures/FrightWorks and
-//   Videos/FrightWorks (the XDG Pictures and Videos folders). Source builds have the marker: F2 / F3 beside the game.
+//   $XDG_DATA_HOME/<linux folder> (~/.local/share/...), saves in its Saves, F2 / F3 in Pictures/<user folder> and
+//   Videos/<user folder> (the XDG Pictures and Videos folders). Source builds have the marker: F2 / F3 beside the game.
+// The folder names are the game's (GameProfile: game.json "folders"; no100f: FrightWorks-Data, FrightWorks, WiiCompiled).
 // In both, [paths] saves_dir in Config.toml moves the saves.
 sealed class DataPaths
 {
-    public static readonly string GameExe = OperatingSystem.IsWindows() ? "FrightWorks-No100F-Game.exe" : "FrightWorks-No100F-Game";
-    // The game's name up to 1.2.1 ("FrightWorks Game"): an older copy to import from, or an installed one still running.
-    public static readonly string OldGameExe = OperatingSystem.IsWindows() ? "FrightWorks Game.exe" : "FrightWorks Game";
+    public static string GameExe => GameProfile.Current.GameExe;
     const string Marker = "portable.txt";
     const int MarkerSearchDepth = 4;  // the game's kPortableSearchDepth
-    public const string InstalledDataName = "FrightWorks-Data", UserFolderName = "FrightWorks";
+    public static string InstalledDataName => GameProfile.Current.DataFolder;
+    public static string UserFolderName => GameProfile.Current.UserFolder;
 
     public readonly string Root;      // the launcher's folder (release) or the repo root (dev tree)
     public readonly string Game;      // the folder with the game exe: data\ (release) or Play\ (dev tree)
@@ -53,7 +53,7 @@ sealed class DataPaths
             // runtime_config.h ApplicationDataDirectory: the XDG data folder, under the runtime's own name.
             var xdg = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
             var data = !string.IsNullOrEmpty(xdg) ? xdg : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share");
-            return Path.Combine(data, "WiiCompiled");
+            return Path.Combine(data, GameProfile.Current.LinuxFolder);
         }
     }
 

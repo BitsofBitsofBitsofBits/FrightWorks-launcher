@@ -865,5 +865,102 @@ static class LauncherLayoutTests
 
         window.Close();
         Pump();
+        CheckOtherGame(fixture, game, output);
+    }
+
+    // A second game's profile (made up, shaped like unmasked's): its names, folders and disc, and none of no100f's own
+    // pages. The window is built on the same fixture with that profile in force, then no100f's is put back.
+    const string OtherGame = """
+        {
+          "id": "other", "name": "FrightWorks: Other", "title": "FrightWorks: Other Game", "shortTitle": "Other Game",
+          "exePrefix": "FrightWorks-Other", "repo": "FrightWorks/FrightWorks-other",
+          "disc": { "id": "GOTH78", "name": "The Other Game", "region": "USA", "help": "Your own USA disc (GOTH78)." },
+          "folders": { "data": "FrightWorks-Other-Data", "user": "FrightWorks-Other", "linux": "FrightWorks-Other" },
+          "installer": { "packId": "FrightWorks-Other" },
+          "oldGameExes": ["Other Old"], "configMatch": ["Other Game"],
+          "features": [],
+          "credits": "Made for the tests."
+        }
+        """;
+
+    static void CheckOtherGame(string fixture, string game, string output)
+    {
+        var no100f = GameProfile.Current;
+        Check(no100f.Id == "no100f" && no100f.Achievements && no100f.Has(GameProfile.DiscExtras) && no100f.TexturePacks.Length == 2 &&
+              no100f.ExePrefix == "FrightWorks-No100F" && no100f.PackId == "FrightWorks" && no100f.DataFolder == "FrightWorks-Data" &&
+              no100f.SceneTitle.Length == 3, "The built-in profile isn't no100f's");
+        foreach (var (bad, why) in new[]
+                 {
+                     (OtherGame.Replace("\"features\": []", "\"features\": [\"teleport\"]"), "an unknown feature"),
+                     (OtherGame.Replace("\"exePrefix\": \"FrightWorks-Other\"", "\"exePrefix\": \"Bad Name\""), "an exePrefix with a space"),
+                     (OtherGame.Replace("\"disc\"", "\"disk\""), "no disc"),
+                 })
+        {
+            bool refused = false;
+            try { GameProfile.Parse(bad); } catch (InvalidDataException) { refused = true; }
+            Check(refused, "A game.json with " + why + " was accepted");
+        }
+
+        // What the other game must not show, as no100f's window shows it (so the checks below can't pass by not finding it).
+        List<string> ExtrasTexts(MainWindow w, string shots)
+        {
+            var all = new List<string>();
+            var board = w.boards["extras"];
+            for (int tab = 0; tab < board.TabCount; tab++)
+            {
+                board.SelectTab(tab);
+                w.ShowBoard("extras");
+                Pump();
+                all.AddRange(Texts(board));
+                all.AddRange(Descendants(board).OfType<MenuHeading>().Select(h => h.Title));
+                if (shots.Length > 0) w.SaveShot(Path.Combine(output, $"{shots}-extras-{tab}.png"));
+            }
+            return all;
+        }
+        string[] noOthers = { "PS2 and Xbox extras", "Holidays", "Discord", "Downloads" };  // and no Achievements tab
+        var own = new MainWindow(null, new DataPaths(fixture, game), enableServices: false);
+        own.Show();
+        Pump();
+        Check(own.boards["extras"].TabCount == 6, "no100f's Extras don't have their Achievements tab");
+        var ownTexts = ExtrasTexts(own, "");
+        foreach (var shown in noOthers) Check(ownTexts.Contains(shown), $"no100f's Extras don't show {shown}");
+        own.Close();
+        Pump();
+
+        var other = GameProfile.Parse(OtherGame);
+        Check(other.Discord == null && other.TexturePacks.Length == 0 && !other.Achievements && other.Disc.Revision == null &&
+              other.SceneTitle.SequenceEqual(new[] { "FRIGHTWORKS: OTHER", "OTHER GAME" }), "The other profile's defaults are wrong");
+        GameProfile.Use(other);
+        try
+        {
+            string exe = OperatingSystem.IsWindows() ? ".exe" : "";
+            Check(DataPaths.GameExe == "FrightWorks-Other-Game" + exe && other.LauncherExe == "FrightWorks-Other-Launcher" + exe &&
+                  Path.GetFileName(DataPaths.InstalledDataDir) == (OperatingSystem.IsWindows() ? "FrightWorks-Other-Data" : "FrightWorks-Other") &&
+                  GcDisc.WantedId == "GOTH78" && Updater.RepoUrl == "https://github.com/FrightWorks/FrightWorks-other" &&
+                  other.ProcessNames.SequenceEqual(new[] { "FrightWorks-Other-Launcher", "FrightWorks-Other-Game", "Other Old" }),
+                  "The other game's names aren't used");
+            var window = new MainWindow(null, new DataPaths(fixture, game), enableServices: false);
+            window.Show();
+            Pump();
+            Check(window.Title == "FrightWorks: Other Game", "The window title isn't the other game's");
+            var extras = window.boards["extras"];
+            Check(extras.TabCount == 5, $"The other game has {extras.TabCount} Extras tabs, not 5 (no Achievements)");
+            var texts = ExtrasTexts(window, "other-game");
+            foreach (var gone in noOthers) Check(!texts.Contains(gone), $"The other game shows no100f's {gone}");
+            Check(texts.Contains("Made for the tests.") && texts.Contains("Your own USA disc (GOTH78). The game files are copied once; the image isn't needed afterwards."),
+                  "The other game's credits or disc help are missing");
+            Check(texts.Any(t => t.Contains("not The Other Game USA (GOTH78)")) || texts.Contains("No disc set up yet."),
+                  "The disc status doesn't name the other game's disc: " + string.Join(" | ", texts.Where(t => t.Contains("Disc") || t.Contains("disc"))));
+            window.ShowBoard("settings");
+            window.boards["settings"].SelectTab(2);
+            Pump();
+            Check(!window.layoutBox.IsVisible && !window.autoLayout.IsVisible, "The other game shows the Xbox layout rows");
+            window.CloseBoards();
+            Pump();
+            window.SaveShot(Path.Combine(output, "other-game-main.png"));
+            window.Close();
+            Pump();
+        }
+        finally { GameProfile.Use(no100f); }
     }
 }

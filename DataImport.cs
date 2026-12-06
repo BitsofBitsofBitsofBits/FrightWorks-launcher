@@ -14,7 +14,9 @@ namespace FrightWorks;
 // Offered once at the first start (OfferAtStart); Extras > Folders copies from any folder (FromFolder).
 static class DataImport
 {
-    static readonly string[] GameExes = { DataPaths.GameExe, DataPaths.OldGameExe, "Scooby-Doo Refrightened.exe", "Scooby-Doo Re-Masked.exe" };
+    // This game's exe now and in earlier copies (game.json oldGameExes; no100f: FrightWorks Game up to 1.2.1, and the
+    // Refrightened releases' names).
+    static string[] GameExes => new[] { DataPaths.GameExe }.Concat(GameProfile.Current.OldGameExes).ToArray();
     internal const string Mark = "imported.txt", OldMark = "imported-from-refrightened.txt";  // in UserData: asked once
     // Rebuilt by the game, shipped with it (or once shipped: Refrightened's HD pack), or a half-done pack download.
     static readonly string[] Skip = { "Logs", "Cache", "button_icons", "Disc", Path.Combine("texture_replacements", "ScoobyHD"), "texture_packs.download" };
@@ -198,15 +200,15 @@ static class DataImport
         !File.Exists(Path.Combine(paths.UserData, Mark)) && !File.Exists(Path.Combine(paths.UserData, OldMark)) &&
         !File.Exists(paths.ConfigPath) && !HasFiles(paths.Saves);
 
-    // A Config.toml in a folder other WiiCompiled games may share: only take it when the settings are this game's.
+    // A Config.toml in a folder other WiiCompiled games may share: only take it when the settings are this game's (it
+    // holds one of game.json's configMatch texts; none listed: never).
     static bool IsThisGamesConfig(string config)
     {
         try
         {
             if (!File.Exists(config)) return false;
             var text = File.ReadAllText(config);
-            return text.Contains("Night of 100 Frights", StringComparison.OrdinalIgnoreCase) ||
-                   text.Contains("Scooby", StringComparison.OrdinalIgnoreCase);
+            return GameProfile.Current.ConfigMatch.Any(m => text.Contains(m, StringComparison.OrdinalIgnoreCase));
         }
         catch (Exception) { return false; }
     }

@@ -18,9 +18,11 @@ namespace FrightWorks;
 // to Config.toml (DataPaths), the keys the game's F10 menu uses. No game data or character art is shipped.
 sealed class MainWindow : Window
 {
-    internal const string AppTitle = "FrightWorks: Night of 100 Frights";
-    static readonly string GameExe = DataPaths.GameExe;
-    const string ProjectUrl = "https://github.com/FrightWorks/FrightWorks-no100f";
+    // The game's names and pages come from its game.json (GameProfile); only the pages it has are built.
+    internal static string AppTitle => GameProfile.Current.Title;
+    static string GameExe => DataPaths.GameExe;
+    static string ProjectUrl => GameProfile.Current.RepoUrl;
+    static GameProfile Game => GameProfile.Current;
 
     internal readonly DataPaths paths;
     readonly string root, play, userData, configPath, modsDir, discDir;
@@ -189,9 +191,11 @@ sealed class MainWindow : Window
         scene.Showcase(true);
         Shot("Lightning");
         scene.Showcase(false);
-        foreach (var (id, tab, name) in new[] { ("settings", 0, "Settings"), ("settings", 1, "Settings-Graphics"), ("settings", 2, "Settings-Controls"),
+        var shots = new List<(string, int, string)> { ("settings", 0, "Settings"), ("settings", 1, "Settings-Graphics"), ("settings", 2, "Settings-Controls"),
                      ("mods", 0, "Mods"), ("extras", 0, "Extras"), ("extras", 1, "Extras-Textures"), ("extras", 2, "Extras-Game"),
-                     ("extras", 3, "Extras-Folders"), ("extras", 4, "Extras-About"), ("extras", 5, "Extras-Achievements") })
+                     ("extras", 3, "Extras-Folders"), ("extras", 4, "Extras-About") };
+        if (Game.Achievements) shots.Add(("extras", 5, "Extras-Achievements"));
+        foreach (var (id, tab, name) in shots)
         {
             boards[id].SelectTab(tab);
             ShowBoard(id);
@@ -579,7 +583,13 @@ sealed class MainWindow : Window
         padStatus = Indent(Hint("Looking for controllers..."));
         card.Children.Add(padStatus);
         // [controller] layout: "gamecube" or "xbox_original" (the game's original Xbox controls, hle/no100f_xbox_layout.h).
-        layoutBox = new ChoiceRow("Layout", "Which version's controls the game uses. Original Xbox uses the buttons of the game's Xbox version.");
+        // Only games with an Xbox layout (game.json xboxLayout) show these rows; the others keep them hidden and never
+        // change the layout.
+        bool xboxLayout = Game.Has(GameProfile.XboxLayout);
+        layoutBox = new ChoiceRow("Layout", "Which version's controls the game uses. Original Xbox uses the buttons of the game's Xbox version.")
+        {
+            IsVisible = xboxLayout,
+        };
         layoutBox.Items.Add("GameCube");
         layoutBox.Items.Add("Original Xbox");
         var config = new GameConfig(configPath);
@@ -599,6 +609,7 @@ sealed class MainWindow : Window
         autoLayout = new ToggleRow("Match my controller", "Picks the layout for an Xbox or GameCube controller until you choose one yourself.")
         {
             IsChecked = ControllerLayout.Automatic(config),
+            IsVisible = xboxLayout,
         };
         autoLayout.IsCheckedChanged += (_, _) =>
         {
@@ -624,7 +635,8 @@ sealed class MainWindow : Window
         var sep = Path.DirectorySeparatorChar;
         var patches = Patches;
         var list = new StackPanel { Orientation = Orientation.Vertical };
-        string modHelp = $"A mod is a folder with files{sep} (replaces game files), textures{sep} or a patch.json (adds to levels from your disc). " +
+        string modHelp = $"A mod is a folder with files{sep} (replaces game files), textures{sep}" +
+                         (Game.Has(GameProfile.ModPatches) ? " or a patch.json (adds to levels from your disc). " : ". ") +
                          "When two mods change the same file, the later name wins.";
         void Fill()
         {
@@ -677,14 +689,20 @@ sealed class MainWindow : Window
         var game = MenuScreen.NewPage();
         var folders = MenuScreen.NewPage();
         var about = MenuScreen.NewPage();
-        var achievementPage = MenuScreen.NewPage();
         board.AddTab("Discs", discs);
         board.AddTab("Textures", textures);
         board.AddTab("Game", game);
         board.AddTab("Folders", folders);
         board.AddTab("About", about);
-        board.AddTab("Achievements", achievementPage);
+        if (Game.Achievements) BuildAchievements(board);
+        BuildExtrasPages(discs, textures, game, folders, about, board);
+    }
 
+    // Extras > Achievements: the game's own list (game.json "achievements", embedded at build time).
+    void BuildAchievements(MenuScreen board)
+    {
+        var achievementPage = MenuScreen.NewPage();
+        board.AddTab("Achievements", achievementPage);
         achievementPage.Children.Add(Indent(Hint("Achievements are kept locally for this installation, across saves.")));
         achievementPage.Children.Add(Indent(Hint("Nothing unlocks while Developer tools is on, or in a save made with them on.")));
         achievementPage.Children.Add(new ActionRow("Reset local achievements", () => ResetAchievements().Watch(), "Reset",
@@ -706,10 +724,12 @@ sealed class MainWindow : Window
             }
         }
         RefreshAchievements();
+    }
 
+    void BuildExtrasPages(StackPanel discs, StackPanel textures, StackPanel game, StackPanel folders, StackPanel about, MenuScreen board)
+    {
         // Discs
-        const string discHelp = "Your own USA disc (GIHE78, version 1.01), dumped as .iso or .ciso, for example with CleanRip on a Wii. " +
-                                "The game files are copied once; the image isn't needed afterwards.";
+        string discHelp = Game.Disc.Help + " The game files are copied once; the image isn't needed afterwards.";
         var card = Section(discs, "GameCube disc");
         discStatus = Indent(Status());
         chooseDisc = new ActionRow("Choose disc image", () => ChooseDisc().Watch(), "Choose", discHelp);
@@ -720,7 +740,29 @@ sealed class MainWindow : Window
         card.Children.Add(progress);
         card.Children.Add(dumpHelp);
 
-        card = Section(discs, "PS2 and Xbox extras", "Optional.");
+        if (Game.Has(GameProfile.DiscExtras)) BuildDiscExtras(discs);
+
+        // Textures
+        BuildTexturePacks(board, textures);
+
+        // Game
+        if (Game.Has(GameProfile.Holidays))
+        {
+            card = Section(game, "Holidays");
+            card.Children.Add(HolidayBox());
+        }
+        if (Game.Discord != null)
+        {
+            card = Section(game, "Discord");
+            card.Children.Add(DiscordBox());
+        }
+        BuildGameRest(game, folders, about);
+    }
+
+    // Extras > Discs: the cutscenes, textures and sound from the game's PS2 or Xbox disc (game.json discExtras).
+    void BuildDiscExtras(StackPanel discs)
+    {
+        var card = Section(discs, "PS2 and Xbox extras", "Optional.");
         const string ps2Help = "Plays the story scenes in the game itself instead of as movies. An Xbox disc also brings the ending scene, its " +
                                "textures (used where a texture pack has none) and its sound without the GameCube's hiss. About 240 MB from a PS2 " +
                                "disc or 800 MB from an Xbox disc; the image isn't needed afterwards.";
@@ -734,16 +776,11 @@ sealed class MainWindow : Window
         card.Children.Add(removePs2);
         card.Children.Add(ps2Bar);
         RefreshPs2();
+    }
 
-        // Textures
-        BuildTexturePacks(board, textures);
-
-        // Game
-        card = Section(game, "Holidays");
-        card.Children.Add(HolidayBox());
-        card = Section(game, "Discord");
-        card.Children.Add(DiscordBox());
-        card = Section(game, "Developer tools");
+    void BuildGameRest(StackPanel game, StackPanel folders, StackPanel about)
+    {
+        var card = Section(game, "Developer tools");
         card.Children.Add(DevToolsBox());
         ffmpegStatus = Indent(Hint(""));
         ffmpegButton = new ActionRow("Download ffmpeg", () => DownloadFfmpeg().Watch(), "Download",
@@ -773,7 +810,7 @@ sealed class MainWindow : Window
             RefreshSaves();
         }
         card.Children.Add(new ActionRow("Copy from an earlier version", () => CopyEarlier().Watch(), "Choose",
-            "Copies the saves, settings and disc from the folder of an earlier FrightWorks copy."));
+            $"Copies the saves, settings and disc from the folder of an earlier {Game.Name} copy."));
         RefreshSaves();
 
         // About
@@ -790,22 +827,17 @@ sealed class MainWindow : Window
         else
         {
             updateStatus.Text = paths.DevTree ? "A source build doesn't look for updates."
-                                              : "This copy wasn't installed with the FrightWorks installer, so it can't look for updates.";
+                                              : $"This copy wasn't installed with the {Game.Name} installer, so it can't look for updates.";
             card.Children.Add(updateStatus);
         }
 
         card = Section(about, "About");
         var version = typeof(MainWindow).Assembly.GetName().Version;
         var name = Indent(Status());
-        name.Text = "FrightWorks" + (version == null ? "" : " v" + version.ToString(3));
+        name.Text = Game.Name + (version == null ? "" : " v" + version.ToString(3));
         name.Foreground = Brush(Cream);
         card.Children.Add(name);
-        card.Children.Add(Indent(Hint(
-            "By Loneranger419 with the help of BitsofBitsofBits and Junkaholic55, based on Scooby-Doo: Refrightened by JosiahG. Built on WiiCompiled (GPLv3) " +
-            "and Aurora (MIT). Scooby-HD texture pack (optional download) by dogerki. Button prompts by Kenney (CC0). Lettering in " +
-            "Luckiest Guy by Astigmatic and in-game menu text in Roboto by Christian Robertson (both Apache 2.0)" +
-            "; the launcher bundles Inter by Rasmus Andersson (SIL Open Font License), which it uses for text on Linux. " +
-            "Scooby-Doo is a trademark of Hanna-Barbera / Warner Bros.; this is an unofficial fan project.")));
+        card.Children.Add(Indent(Hint(Game.Credits)));
         card.Children.Add(new ActionRow("Project page", () => Launcher.LaunchUriAsync(new Uri(ProjectUrl)).Watch(), "Open", ProjectUrl));
     }
 
@@ -1062,7 +1094,7 @@ sealed class MainWindow : Window
 
     async Task<UpdateAnswer> AskUpdate(Updater.Found found)
     {
-        int pick = await Dialogs.Choose(this, "A new version of FrightWorks", $"FrightWorks {found.Version} is out", new[]
+        int pick = await Dialogs.Choose(this, $"A new version of {Game.Name}", $"{Game.Name} {found.Version} is out", new[]
         {
             $"You have version {updater.CurrentVersion}. " + (updater.Installed
                 ? "Updating downloads the new version and restarts the launcher; your saves, settings and mods stay."
@@ -1103,8 +1135,7 @@ sealed class MainWindow : Window
     // [discord] enabled: the launcher's status at once, the game's from its next start (on unless false).
     Control DiscordBox()
     {
-        var box = new ToggleRow("Show in my Discord status", "With the Discord app running, your status shows the launcher, or the level " +
-                                "you're on, your completion and Snacks, with buttons for friends to get the game. Discord's Activity Privacy settings decide who sees it.")
+        var box = new ToggleRow("Show in my Discord status", Game.Discord?.Help ?? "")
         {
             IsChecked = DiscordPresence.EnabledIn(new GameConfig(configPath)),
         };
@@ -1215,8 +1246,11 @@ sealed class MainWindow : Window
         packBar.Maximum = 1000;
         Section(page, "Texture packs", "Higher in the list wins.");
         page.Children.Add(list);
-        Section(page, "Downloads");
-        page.Children.Add(downloads);
+        if (TexturePacks.All.Length > 0)  // the game offers packs to download (game.json texturePacks)
+        {
+            Section(page, "Downloads");
+            page.Children.Add(downloads);
+        }
         Section(page, "Your own packs");
         page.Children.Add(new ActionRow("Open the texture packs folder", () => OpenFolder(packsDir).Watch(), "Open",
             "Put a pack's folder in here (its PNG or DDS textures anywhere inside it) and it joins the list above. " + packsDir));
@@ -1239,13 +1273,15 @@ sealed class MainWindow : Window
         void Fill()
         {
             string? keep = board.Selected is { Parent: { } parent } kept && (parent == list || parent == downloads) ? kept.Label : null;
-            if (!GameRunning() && XboxTextures.MoveToPacks(userData)) XboxPackLast();  // from their old folder
+            if (Game.Has(GameProfile.DiscExtras) && !GameRunning() && XboxTextures.MoveToPacks(userData)) XboxPackLast();  // from their old folder
             list.Children.Clear();
             downloads.Children.Clear();
             packDownloadRow = null;
             var installed = TexturePacks.List(userData);
             if (installed.Count == 0)
-                list.Children.Add(Indent(Hint("No texture packs yet. Download one below, or put a pack's folder in the texture packs folder.")));
+                list.Children.Add(Indent(Hint(TexturePacks.All.Length > 0
+                    ? "No texture packs yet. Download one below, or put a pack's folder in the texture packs folder."
+                    : "No texture packs yet. Put a pack's folder in the texture packs folder.")));
             foreach (var pack in installed)
             {
                 var row = new OrderRow(pack.Folder, pack.Name, Describe(pack, pack.Enabled)) { IsChecked = pack.Enabled };
@@ -1350,7 +1386,8 @@ sealed class MainWindow : Window
         var boot = Path.Combine(paths.PlayableDisc, "sys", "boot.bin");
         if (!File.Exists(boot)) return (false, "No disc set up yet.");
         var id = System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(boot), 0, 6);
-        return id == GcDisc.WantedId ? (true, "Set up: Scooby-Doo! Night of 100 Frights (GIHE78).") : (false, $"The Disc folder holds {id}, not Scooby-Doo! Night of 100 Frights USA (GIHE78).");
+        var want = Game.Disc;
+        return id == want.Id ? (true, $"Set up: {want.Name} ({want.Id}).") : (false, $"The Disc folder holds {id}, not {want.Name} {want.Region} ({want.Id}).");
     }
 
     bool CanPlay() => DiscState().ok && File.Exists(Path.Combine(play, GameExe));
@@ -1369,7 +1406,7 @@ sealed class MainWindow : Window
 
     async Task ChooseDisc()
     {
-        var file = await ControllerDialogs.PickPath(this, "Choose your Scooby-Doo! Night of 100 Frights disc image");
+        var file = await ControllerDialogs.PickPath(this, $"Choose your {Game.Disc.Name} disc image");
         if (file == null) return;
         GcDisc disc;
         try { disc = GcDisc.Open(file); }
@@ -1628,7 +1665,7 @@ sealed class MainWindow : Window
     // Black / White exist only with the original Xbox layout.
     void ShowXboxRows()
     {
-        bool xbox = layoutBox.SelectedIndex == 1;
+        bool xbox = Game.Has(GameProfile.XboxLayout) && layoutBox.SelectedIndex == 1;
         foreach (var (row, box) in padRows)
             if (row.Xbox) box.IsVisible = xbox;
     }
@@ -1715,7 +1752,7 @@ sealed class MainWindow : Window
 
     internal async Task ApplyControllerLayout(IReadOnlyList<Gamepads.Pad> pads)
     {
-        if (GameOwnsControllers) return;
+        if (GameOwnsControllers || !Game.Has(GameProfile.XboxLayout)) return;
         var config = new GameConfig(configPath);
         if (ControllerLayout.NeedsConsent(config))
         {

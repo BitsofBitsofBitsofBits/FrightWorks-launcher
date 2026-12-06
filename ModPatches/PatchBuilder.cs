@@ -34,10 +34,16 @@ static class PatchBuilder
     const long DefaultBudget = 256 * 1024;
     static readonly Dictionary<string, long> Budgets = new() { ["h001"] = 1024 * 1024, ["h002"] = 1024 * 1024, ["h003"] = 256 * 1024 };
 
+    // Level patches are made from Night of 100 Frights' HIP files: only a game with modPatches in its game.json builds
+    // them (Program sets this from GameProfile). Elsewhere a patch.json is left alone and its mod's files and textures
+    // still load.
+    public static bool Enabled { get; set; } = true;
+
     static readonly object Gate = new();
 
     public static PatchResult Ensure(string modsDir, string discDir, string cacheDir, Func<bool>? isGameRunning = null)
     {
+        if (!Enabled) return new PatchResult();
         lock (Gate)
         {
             var result = new PatchResult();

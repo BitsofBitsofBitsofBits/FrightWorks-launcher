@@ -13,11 +13,14 @@ namespace FrightWorks;
 //    takes its shortcut and its Apps & features entry;
 // 4. only then its data folder (FrightWorks-Data: settings, mods, texture packs, its disc, logs, caches) and its saves
 //    in the default Saved Games\FrightWorks. A saves_dir the player chose is never deleted.
-// Linux has no such option: ~/.local/share/WiiCompiled is shared with other WiiCompiled games.
+// Linux has no such option: ~/.local/share/WiiCompiled (no100f's) is shared with other WiiCompiled games.
+// The names are the game's (GameProfile): its data and saves folders, and the uninstall entry Velopack names after the
+// package id.
 static class InstalledRemoval
 {
     public const string Flag = "--remove-installed";
-    const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\FrightWorks";
+    static string UninstallKey => @"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + GameProfile.Current.PackId;
+    static string Installed => "the installed " + GameProfile.Current.Name;
 
     // What would go. DefaultSaves: the installed game's default saves folder, deleted only when Source.Saves is it.
     internal sealed record Target(DataImport.Source Source, string DefaultSaves, string InstallFolder, string UninstallExe,
@@ -27,14 +30,14 @@ static class InstalledRemoval
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     internal static (Target? target, string why) Find(DataPaths paths)
     {
-        if (DataImport.Installed(paths) is not { } source) return (null, "No installed FrightWorks was found.");
+        if (DataImport.Installed(paths) is not { } source) return (null, $"No {Installed[4..]} was found.");
         using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(UninstallKey);
         var command = key?.GetValue("QuietUninstallString") as string;
         var folder = key?.GetValue("InstallLocation") as string;
         if (string.IsNullOrWhiteSpace(command) || string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
-            return (null, "The installed FrightWorks's data is there, but not its program (no uninstall entry): left as it is.");
+            return (null, $"{Cap(Installed)}'s data is there, but not its program (no uninstall entry): left as it is.");
         var (exe, args) = SplitCommand(command);
-        if (!File.Exists(exe)) return (null, $"The installed FrightWorks's uninstaller isn't there ({exe}): left as it is.");
+        if (!File.Exists(exe)) return (null, $"{Cap(Installed)}'s uninstaller isn't there ({exe}): left as it is.");
         string defaultSaves = Path.Combine(KnownFolders.SavedGames, DataPaths.UserFolderName);
         return (new Target(source, defaultSaves, folder, exe, args), "");
     }
@@ -86,20 +89,20 @@ static class InstalledRemoval
     internal static string Remove(Target target, DataPaths paths, Func<Target, int> uninstall, Func<string, bool> running)
     {
         if (Verify(target.Source, paths) is { } problem)
-            return $"Kept the installed FrightWorks: {problem}. Copy your saves from it by hand, or untick the option.";
-        if (running(target.InstallFolder)) return "Kept the installed FrightWorks: it's running. Close it and run the setup again.";
+            return $"Kept {Installed}: {problem}. Copy your saves from it by hand, or untick the option.";
+        if (running(target.InstallFolder)) return $"Kept {Installed}: it's running. Close it and run the setup again.";
 
         int code;
         try { code = uninstall(target); }
-        catch (Exception e) { return "Kept the installed FrightWorks: its uninstaller didn't start: " + e.Message; }
-        if (code != 0) return $"Kept the installed FrightWorks's files: its uninstaller stopped with code {code}.";
+        catch (Exception e) { return $"Kept {Installed}: its uninstaller didn't start: " + e.Message; }
+        if (code != 0) return $"Kept {Installed}'s files: its uninstaller stopped with code {code}.";
 
         var left = new List<string>();
         Delete(target.Source.UserData, left);
         if (target.Source.Saves is { } saves && SameFolder(saves, target.DefaultSaves)) Delete(saves, left);
         return left.Count == 0
-            ? "Removed the installed FrightWorks; its saves and settings are in this copy."
-            : "Removed the installed FrightWorks, but couldn't delete " + string.Join(" and ", left) + ".";
+            ? $"Removed {Installed}; its saves and settings are in this copy."
+            : $"Removed {Installed}, but couldn't delete " + string.Join(" and ", left) + ".";
     }
 
     static void Delete(string folder, List<string> left)
@@ -107,6 +110,8 @@ static class InstalledRemoval
         try { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { left.Add(folder); }
     }
+
+    static string Cap(string s) => char.ToUpperInvariant(s[0]) + s[1..];
 
     static bool SameFolder(string a, string b) =>
         string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)),
@@ -125,7 +130,7 @@ static class InstalledRemoval
     internal static bool AnyRunningFrom(string folder)
     {
         string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar;
-        foreach (var name in new[] { "FrightWorks-No100F-Launcher", "FrightWorks-No100F-Game", "FrightWorks", "FrightWorks Game" })  // and the old names (up to 1.2.1)
+        foreach (var name in GameProfile.Current.ProcessNames)  // and the old names (no100f: up to 1.2.1)
             foreach (var p in Process.GetProcessesByName(name))
                 using (p)
                 {
