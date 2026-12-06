@@ -2,5 +2,5 @@
 /bin/
 /obj/
 /publish/
-/tests/bin/
-/tests/obj/
+/tests/*/bin/
+/tests/*/obj/
