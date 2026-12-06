@@ -1,0 +1,6 @@
+# Build output (dotnet build / publish; tools/build-launcher.* in the game repo publishes to publish/).
+/bin/
+/obj/
+/publish/
+/tests/bin/
+/tests/obj/

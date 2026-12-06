@@ -1,0 +1,7 @@
+<Project>
+  <!-- Telemetry off: Avalonia.BuildServices (pulled in by Avalonia) runs this target on every build to post to
+       av-build-tel-api-v1.avaloniaui.net. An empty target of the same name replaces it. Needs the PackageReference pin in
+       FrightWorks.Launcher.csproj; Directory.Build.props does not work (imported before the package). The game repo's
+       root has the same file for its test projects; MSBuild only imports the nearest one, so this repo needs its own. -->
+  <Target Name="AvaloniaStats" />
+</Project>

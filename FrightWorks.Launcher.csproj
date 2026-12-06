@@ -1,4 +1,13 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The game this launcher is built for: a FrightWorks-no100f checkout, which has this repo as its launcher/
+       submodule, so the default is the folder above. It supplies the release version (version.props), the achievement
+       list and the build ID script. -p:GameRepo=<path> points a separate checkout of this repo at one. -->
+  <PropertyGroup>
+    <GameRepo Condition="'$(GameRepo)' == ''">$(MSBuildThisFileDirectory)..</GameRepo>
+    <GameRepo>$([System.IO.Path]::GetFullPath('$(GameRepo)'))</GameRepo>
+  </PropertyGroup>
+  <!-- <Version>: the game's release version, kept in one place in the game repo. -->
+  <Import Project="$(GameRepo)/version.props" Condition="Exists('$(GameRepo)/version.props')" />
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
@@ -6,7 +15,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>FrightWorks-No100F-Launcher</AssemblyName>
     <RootNamespace>FrightWorks</RootNamespace>
-    <Version>1.2.1</Version>
     <Product>FrightWorks: Night of 100 Frights</Product>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
@@ -17,7 +25,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="..\wiicompiled\runtime\include\no100f_achievement_catalog.inc" LogicalName="FrightWorks.achievement_catalog" />
+    <EmbeddedResource Include="$(GameRepo)/wiicompiled/runtime/include/no100f_achievement_catalog.inc" LogicalName="FrightWorks.achievement_catalog" />
     <!-- The UI (Windows and Linux): Avalonia draws the whole window itself with Skia. -->
     <PackageReference Include="Avalonia" Version="12.1.5" />
     <PackageReference Include="Avalonia.Desktop" Version="12.1.5" />
@@ -56,18 +64,22 @@
     <InternalsVisibleTo Include="LauncherRemovalTests" />
     <Compile Remove="tests\**" />
   </ItemGroup>
-  <!-- The build ID (footer pill) goes in InformationalVersion: the game's own rules and text, from
+  <Target Name="FrightWorksGameRepo" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(GameRepo)/version.props') or !Exists('$(GameRepo)/wiicompiled/runtime/include/no100f_achievement_catalog.inc')"
+           Text="No FrightWorks-no100f checkout at $(GameRepo): build the launcher as that repo's launcher/ submodule, or pass -p:GameRepo=&lt;its path&gt;." />
+  </Target>
+  <!-- The build ID (footer pill) goes in InformationalVersion: the game's own rules and text, from the game repo's
        wiicompiled/runtime/cmake/build_info.cmake (release = clean checkout at tag v<Version>: just the version, else
-       "<Version> branch@commit[+diff hash]"). Needs the portable CMake in toolchain/ (tools/build-no100f.ps1 or
-       tools/build-no100f-linux.sh installs it) or CMakeExe=<path>; without one the ID says so. -->
+       "<Version> branch@commit[+diff hash]", all of the game repo). Needs the portable CMake in its toolchain/
+       (tools/build-no100f.ps1 or tools/build-no100f-linux.sh installs it) or CMakeExe=<path>; without one the ID says so. -->
   <PropertyGroup>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <CMakeExe Condition="'$(CMakeExe)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">$(MSBuildThisFileDirectory)..\toolchain\CMake\bin\cmake.exe</CMakeExe>
-    <CMakeExe Condition="'$(CMakeExe)' == ''">$(MSBuildThisFileDirectory)../toolchain/CMake/bin/cmake</CMakeExe>
+    <CMakeExe Condition="'$(CMakeExe)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">$(GameRepo)/toolchain/CMake/bin/cmake.exe</CMakeExe>
+    <CMakeExe Condition="'$(CMakeExe)' == ''">$(GameRepo)/toolchain/CMake/bin/cmake</CMakeExe>
   </PropertyGroup>
   <Target Name="FrightWorksBuildId" BeforeTargets="GetAssemblyVersion">
     <PropertyGroup>
-      <_BuildIdRepo>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..').Replace('\', '/'))</_BuildIdRepo>
+      <_BuildIdRepo>$(GameRepo.Replace('\', '/'))</_BuildIdRepo>
       <_BuildIdFile>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'build_id.txt'))</_BuildIdFile>
     </PropertyGroup>
     <Exec Condition="Exists('$(CMakeExe)')" StandardOutputImportance="low"
