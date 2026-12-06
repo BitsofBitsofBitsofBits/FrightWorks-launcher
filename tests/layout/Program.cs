@@ -917,6 +917,14 @@ static class LauncherLayoutTests
             }
             return all;
         }
+        // Extras > Game's Developer tools hint.
+        string? DevToolsHint(MainWindow w)
+        {
+            w.boards["extras"].SelectTab(2);
+            w.ShowBoard("extras");
+            Pump();
+            return Descendants(w.boards["extras"]).OfType<ToggleRow>().Single(r => r.Label == "Developer tools").Details;
+        }
         string[] noOthers = { "PS2 and Xbox extras", "Holidays", "Discord", "Downloads" };  // and no Achievements tab
         var own = new MainWindow(null, new DataPaths(fixture, game), enableServices: false);
         own.Show();
@@ -924,6 +932,8 @@ static class LauncherLayoutTests
         Check(own.boards["extras"].TabCount == 6, "no100f's Extras don't have their Achievements tab");
         var ownTexts = ExtrasTexts(own, "");
         foreach (var shown in noOthers) Check(ownTexts.Contains(shown), $"no100f's Extras don't show {shown}");
+        Check(DevToolsHint(own)?.Contains("Achievements are off") == true,
+              "no100f's Developer tools hint lost its achievements sentence");
         own.Close();
         Pump();
 
@@ -955,6 +965,7 @@ static class LauncherLayoutTests
             window.boards["settings"].SelectTab(2);
             Pump();
             Check(!window.layoutBox.IsVisible && !window.autoLayout.IsVisible, "The other game shows the Xbox layout rows");
+            Check(DevToolsHint(window)?.Contains("Achievements") == false, "The other game's Developer tools hint speaks of achievements");
             window.CloseBoards();
             Pump();
             window.SaveShot(Path.Combine(output, "other-game-main.png"));

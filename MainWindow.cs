@@ -1152,8 +1152,8 @@ sealed class MainWindow : Window
     // [game] dev_tools: the F8 dev menu and the DEV build mark (the game reads it at startup).
     Control DevToolsBox()
     {
-        var box = new ToggleRow("Developer tools", "The F8 dev menu, F3 video recording and a DEV mark on the screen. From the next game start. " +
-            "Achievements are off while this is on, and saves made with it on can't unlock them.")
+        var box = new ToggleRow("Developer tools", "The F8 dev menu, F3 video recording and a DEV mark on the screen. From the next game start." +
+            (Game.Achievements ? " Achievements are off while this is on, and saves made with it on can't unlock them." : ""))
         {
             IsChecked = new GameConfig(configPath).Get("game", "dev_tools") == "true",
         };
