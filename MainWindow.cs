@@ -81,7 +81,8 @@ sealed partial class MainWindow : Window
         {
             // No game installed yet: only Games. The button pictures come from a game's folder when there is one.
             paths = null!;
-            root = play = library.ControllerFolder(null);
+            root = play = library.Games.FirstOrDefault(g => g.Installed && Directory.Exists(Path.Combine(g.GameFolder, "button_icons")))?.GameFolder
+                          ?? AppContext.BaseDirectory;
             userData = configPath = modsDir = discDir = "";
         }
         else

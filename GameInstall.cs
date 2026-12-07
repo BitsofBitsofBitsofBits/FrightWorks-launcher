@@ -190,11 +190,10 @@ sealed class GameInstall
         }
         else
         {
-            // <packId>-<version>-Linux-x64.tar.gz
-            var name = Path.GetFileName(file);
-            var core = name[..^"-Linux-x64.tar.gz".Length];
-            int dash = core.IndexOf('-', Game.PackId.Length);
-            version = core.StartsWith(Game.PackId + "-", StringComparison.Ordinal) ? core[(Game.PackId.Length + 1)..] : dash > 0 ? core[(dash + 1)..] : core;
+            // <name>-<version>-Linux-x64.tar.gz: the version starts at the first "-<digit>" ("FrightWorks-1.0.5-test.1").
+            var core = Path.GetFileName(file)[..^"-Linux-x64.tar.gz".Length];
+            var match = System.Text.RegularExpressions.Regex.Match(core, @"-v?(\d+\.\d+\S*)$");
+            version = match.Success ? match.Groups[1].Value : "?";
         }
         return new Release(version, folder, null, Path.GetFileName(file), new FileInfo(file).Length, file);
     }

@@ -36,11 +36,34 @@ sealed class GameLibrary
     public int IndexOf(GameInstall? game) => game == null ? 0 : Math.Max(0, Games.ToList().IndexOf(game));
 
     // Where the controller library (SDL3) is: the launcher reads pads with the games' own copy, the selected game's or
-    // any installed one's.
+    // any installed one's. On Windows a copy of it in the launcher's data folder (controllers/<id>): Gamepads keeps the
+    // library loaded while the launcher runs, and a loaded DLL in the game's folder would stop that game's update and
+    // removal (Velopack replaces or deletes the whole folder). Linux can replace a loaded library, so it uses the game's.
     public string ControllerFolder(GameInstall? selected)
     {
         foreach (var g in new[] { selected }.Concat(Games))
-            if (g != null && g.Installed && File.Exists(Path.Combine(g.GameFolder, Gamepads.LibraryName))) return g.GameFolder;
+        {
+            if (g == null || !g.Installed) continue;
+            var library = Path.Combine(g.GameFolder, Gamepads.LibraryName);
+            if (!File.Exists(library)) continue;
+            if (!OperatingSystem.IsWindows()) return g.GameFolder;
+            var folder = Path.Combine(Settings.Folder, "controllers", g.Game.Id);
+            var copy = Path.Combine(folder, Gamepads.LibraryName);
+            try
+            {
+                Directory.CreateDirectory(folder);
+                var from = new FileInfo(library);
+                var to = new FileInfo(copy);
+                if (!to.Exists || to.Length != from.Length || to.LastWriteTimeUtc != from.LastWriteTimeUtc)
+                    File.Copy(library, copy, true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // In use by another copy of the launcher, or the data folder is read-only: the copy there, else none.
+                if (!File.Exists(copy)) continue;
+            }
+            return folder;
+        }
         return AppContext.BaseDirectory;
     }
 
