@@ -16,29 +16,22 @@ using static FrightWorks.Skin;
 namespace FrightWorks;
 
 // The launcher's menus, laid out like the game's F10 menu (settings_overlay.cpp, menu_rows.h): a full-window screen over
-// the dimmed mansion with a title and tabs (LB / RB) at the top, one full-width row per setting on the left, a details
+// the home screen with a title and tabs (LB / RB) at the top, one full-width row per setting on the left, a details
 // panel for the selected row on the right (under the list in a narrow window) and the button prompts at the bottom.
 // Up / down pick a row (stopping at the ends), left / right change its value (wrapping), A switches or opens it.
 
-// The button prompts' pictures: the game's own icons (Play/button_icons, made from Kenney's Input Prompts by
-// tools/make-button-icons.py), for the controller in use or the keyboard, whichever was used last.
+// The button prompts' pictures: the launcher's own (art/buttons/<family>-<button>.png, built in; from Kenney's Input
+// Prompts, drawn like the games' button_icons), for the controller in use or the keyboard, whichever was used last.
 static class Prompts
 {
     public enum Button { Confirm, Back, Previous, Next, Change, Move, Extra }
 
-    static string? folder;
     static Gamepads.Kind kind = Gamepads.Kind.Xbox;
     static readonly Dictionary<string, Bitmap?> cache = new();
 
     // The last input came from a controller (else the keyboard, which is also the start).
     public static bool Pad { get; private set; }
     public static event Action? Changed;
-
-    public static void SetFolder(string play)
-    {
-        folder = Path.Combine(play, "button_icons");
-        cache.Clear();
-    }
 
     public static void UsedKeyboard()
     {
@@ -71,20 +64,35 @@ static class Prompts
             Button.Change => "arrows_horizontal", Button.Extra => "delete", _ => "arrows_vertical",
         };
 
+    static string Resource(Button b) => "button-" + (Pad ? Family : "keyboard") + "-" + Name(b) + ".png";
+
     static Bitmap? Icon(Button b)
     {
-        if (folder == null) return null;
-        var path = Path.Combine(folder, Pad ? Family : "keyboard", Name(b) + ".png");
-        if (!cache.TryGetValue(path, out var bitmap))
+        var name = Resource(b);
+        if (!cache.TryGetValue(name, out var bitmap))
         {
-            try { bitmap = File.Exists(path) ? new Bitmap(path) : null; }
+            try { bitmap = Skin.LoadBitmap(name); }
             catch (Exception) { bitmap = null; }
-            cache[path] = bitmap;
+            cache[name] = bitmap;
         }
         return bitmap;
     }
 
-    // Without the icon files (a fresh source checkout): the button's name in a light chip.
+    // The pictures that aren't built in, over every button, the keyboard and each kind of controller (the tests).
+    internal static List<string> Missing()
+    {
+        var missing = new List<string>();
+        var (wasPad, wasKind) = (Pad, kind);
+        foreach (var (pad, k) in new[] { (false, Gamepads.Kind.Xbox), (true, Gamepads.Kind.Xbox), (true, Gamepads.Kind.PlayStation), (true, Gamepads.Kind.Switch) })
+        {
+            (Pad, kind) = (pad, k);
+            missing.AddRange(Enum.GetValues<Button>().Where(b => Icon(b) == null).Select(Resource));
+        }
+        (Pad, kind) = (wasPad, wasKind);
+        return missing;
+    }
+
+    // Without a picture: the button's name in a light chip.
     static string Fallback(Button b) => Pad
         ? b switch
         {
@@ -848,6 +856,9 @@ sealed class MenuScreen : Panel
         this.onClose = onClose;
         IsVisible = false;
         ClipToBounds = true;
+        // A page with no rows keeps the keyboard on the menu itself, so its keys (the other pages, Back) still work.
+        Focusable = true;
+        FocusAdorner = null;
         header = new MenuHeader(title, i => SelectTab(i), Step);
         scroller = new ScrollViewer
         {
@@ -866,7 +877,7 @@ sealed class MenuScreen : Panel
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
             },
         };
-        prompts = new PromptBar { RightText = MansionScene.BuildId };
+        prompts = new PromptBar { RightText = MainWindow.BuildId };
         backdrop = new Backdrop(this);
         Children.Add(backdrop);
         Children.Add(header);
@@ -964,6 +975,7 @@ sealed class MenuScreen : Panel
     {
         var rows = Rows.ToList();
         Select(rows.FirstOrDefault(InView) ?? rows.FirstOrDefault());
+        if (rows.Count == 0 && IsEffectivelyVisible) Focus(NavigationMethod.Directional);
     }
 
     public void Select(MenuRow? row, bool focus = true, bool scroll = true)
@@ -1111,7 +1123,7 @@ sealed class MenuScreen : Panel
         return finalSize;
     }
 
-    // The dim over the mansion and the lines under the header and over the prompts (a Panel can't draw itself). It also
+    // The dim over the home screen and the lines under the header and over the prompts (a Panel can't draw itself). It also
     // takes the pointer over the whole window, so nothing behind the menu reacts.
     sealed class Backdrop : Control
     {

@@ -35,12 +35,14 @@ sealed class GameLibrary
 
     public int IndexOf(GameInstall? game) => game == null ? 0 : Math.Max(0, Games.ToList().IndexOf(game));
 
-    // Where the controller library (SDL3) is: the launcher reads pads with the games' own copy, the selected game's or
-    // any installed one's. On Windows a copy of it in the launcher's data folder (controllers/<id>): Gamepads keeps the
-    // library loaded while the launcher runs, and a loaded DLL in the game's folder would stop that game's update and
-    // removal (Velopack replaces or deletes the whole folder). Linux can replace a loaded library, so it uses the game's.
+    // Where the controller library (SDL3) is: beside the launcher itself, where a release has one. A build without
+    // (from source) reads pads with a game's own copy, the selected game's or any installed one's. On Windows a copy
+    // of it in the launcher's data folder (controllers/<id>): Gamepads keeps the library loaded while the launcher
+    // runs, and a loaded DLL in the game's folder would stop that game's update and removal (Velopack replaces or
+    // deletes the whole folder). Linux can replace a loaded library, so it uses the game's.
     public string ControllerFolder(GameInstall? selected)
     {
+        if (File.Exists(Path.Combine(AppContext.BaseDirectory, Gamepads.LibraryName))) return AppContext.BaseDirectory;
         foreach (var g in new[] { selected }.Concat(Games))
         {
             if (g == null || !g.Installed) continue;

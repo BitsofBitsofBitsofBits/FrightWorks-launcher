@@ -8,6 +8,16 @@ from the no100f repository's `wiicompiled/THIRD-PARTY-NOTICES.md` with the launc
 Luckiest Guy, the launcher's lettering: Apache License 2.0, Copyright Astigmatic
 ([fonts/LuckiestGuy-LICENSE.txt](fonts/LuckiestGuy-LICENSE.txt)).
 
+SDL 3.4.4, the controller library beside the launcher in a release (`SDL3.dll` from SDL's official Windows release;
+`libSDL3.so.0` built from its source release by `tools/build-sdl.sh`, unmodified, without video, audio or HIDAPI):
+zlib license, Copyright (C) 1997-2026 Sam Lantinga (<https://github.com/libsdl-org/SDL>). Its license is beside it as
+`SDL3-LICENSE.txt`.
+
+The button prompts' pictures (`art/buttons/`, built into the launcher): from Kenney's Input Prompts
+(<https://kenney.nl/assets/input-prompts>), Creative Commons Zero (CC0)
+([art/buttons/Kenney-License.txt](art/buttons/Kenney-License.txt)), rendered at 96 px the way the games render theirs
+(no100f's `tools/make-button-icons.py`).
+
 ## NuGet packages built into `FrightWorks-Launcher.exe` (and the games' helpers)
 
 The launcher is an Avalonia application. Its packages are restored from nuget.org at build time (versions as

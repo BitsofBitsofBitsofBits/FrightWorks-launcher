@@ -7,33 +7,40 @@ using static FrightWorks.Skin;
 
 namespace FrightWorks;
 
-// Games: a page for each FrightWorks game of the catalog (GameLibrary), where it is installed, updated, removed,
-// played and chosen as the launcher's game (Settings, Mods and Extras are then its), and a Launcher page for the
-// launcher's own version, updates and window. One install, update or removal runs at a time.
+// The games on the home screen (HomeScreen): every FrightWorks game of the catalog (GameLibrary) is an entry of its rail,
+// and the pane shows the chosen one, where it is installed, updated, removed and played and its Settings, Mods and
+// Extras are opened (which makes it the launcher's game: its profile, its folders, its menus). The last entry is the
+// launcher itself: its version, updates and window. One install, update or removal runs at a time.
 sealed partial class MainWindow
 {
     // The launcher's games; null in the tests' one-game windows.
     internal static GameLibrary? Library;
     readonly GameLibrary? library;
-    GameInstall? current;       // the selected game (library only)
+    GameInstall? current;       // the launcher's game: the one whose menus are built (library only)
     internal GameInstall? SelectedGame => current;
     internal bool HasGame => hasGame;
     bool hasGame;               // a game's boards are built: the selected one, or the tests' one
     CancellationTokenSource? gameJob;
     GameInstall? jobGame;       // the game being installed, updated or removed
     string jobText = "";
+    double jobProgress;
     bool GameBusy => jobGame != null && jobGame == current;
-    internal readonly Dictionary<string, GamePage> gamePages = new();
     readonly Dictionary<string, GameInstall.UpdateFound> gameUpdates = new();
     readonly Dictionary<string, GameInstall.Release?> gameReleases = new();  // the latest release; missing = not looked at yet
     readonly HashSet<string> lookedUp = new();
-    TextBlock? launcherVersion;
 
-    internal sealed class GamePage
+    // The home screen's entries that aren't a catalog game: the launcher itself, and the tests' one game.
+    internal const string LauncherEntry = "launcher", OneGameEntry = "game";
+    string shown = "";          // the entry the pane shows: a game's id or one of the two above
+    internal string ShownEntry => shown;
+    string statusLine = "";     // the launcher's game: ready, no disc yet, running
+    bool statusOk;
+
+    void SetStatus(string text, bool ok)
     {
-        public required TextBlock Status;
-        public required ActionRow Play, Select, Install, Update, Check, Remove, OwnLauncher;
-        public required ThemedBar Bar;
+        statusLine = text;
+        statusOk = ok;
+        RefreshHome();
     }
 
     // The fields of a game (no window changes): its profile becomes the current one and its folders the launcher's.
@@ -49,7 +56,7 @@ sealed partial class MainWindow
         (root, play, userData, configPath, modsDir, discDir) = (paths.Root, paths.Game, paths.UserData, paths.ConfigPath, paths.Mods, paths.Disc);
     }
 
-    // Makes another installed game the launcher's: its title in the sky, its Settings, Mods and Extras. The first time,
+    // Makes another installed game the launcher's: Play, Settings, Mods and Extras are then its. The first time,
     // the launcher offers to copy an earlier copy's files, as at its own start.
     internal async Task SelectGame(GameInstall game)
     {
@@ -57,8 +64,6 @@ sealed partial class MainWindow
         UseGame(game);
         library.Settings.SelectedGame = game.Game.Id;
         askedLayout = false;
-        Prompts.SetFolder(play);
-        scene.TitleLines = Game.SceneTitle;
         discord.SetEnabled(false);  // another game's Discord application
         discord.SetPaused(GameRunning());
         if (enableServices) discord.SetEnabled(DiscordPresence.EnabledIn(new GameConfig(configPath)));
@@ -66,13 +71,22 @@ sealed partial class MainWindow
         AddGameBoards();
         if (enableServices) await InitializeHdrDefaults();
         RefreshDisc();
-        RefreshGames();
+        FindControllerLibrary();
+    }
+
+    // The controller library again: a first game brings one when the launcher had none (Gamepads.Use does nothing once
+    // one is loaded).
+    void FindControllerLibrary()
+    {
+        if (library == null) return;
+        gamepads.Use(library.ControllerFolder(current));
+        if (enableServices && IsVisible) UpdateControllerOwnership();
     }
 
     // At start: the selected game's offer to copy an earlier copy's files (DataImport), before its pages are built.
     internal Task OfferImport() => hasGame ? DataImport.OfferAtStart(paths, AppTitle, this) : Task.CompletedTask;
 
-    // No game: back to the launcher's own title, and only Games.
+    // No game: its menus go; the home screen still lists every game.
     internal void ClearGame()
     {
         foreach (var id in new[] { "settings", "mods", "extras" })
@@ -80,59 +94,161 @@ sealed partial class MainWindow
         current = null;
         hasGame = false;
         padStatus = null!;
-        scene.TitleLines = new[] { "FRIGHTWORKS", "LAUNCHER" };
         discord.SetEnabled(false);
         RefreshDisc();
     }
 
-    // ----- The Games menu -----
-    void BuildGames(MenuScreen board)
-    {
-        gamePages.Clear();
-        foreach (var g in library!.Games)
-        {
-            var page = MenuScreen.NewPage();
-            board.AddTab(g.Game.ShortTitle, page);
-            var game = g;
-            var card = Section(page, g.Game.Title, g.Game.StatusText);
-            var gp = new GamePage
-            {
-                Status = Indent(Status()),
-                Play = new ActionRow("Play", () => PlayFrom(game).Watch(), "Play", $"Starts {g.Game.ShortTitle}."),
-                Select = new ActionRow("Settings, mods and extras", () => OpenGame(game).Watch(), "Choose",
-                    $"Makes {g.Game.ShortTitle} the launcher's game: the title in the sky, Play, Settings, Mods and Extras are then its."),
-                Install = new ActionRow("Install", () => InstallGame(game).Watch(), "Install",
-                    $"Downloads {g.Game.ShortTitle} from its GitHub release and installs it" +
-                    (OperatingSystem.IsWindows() ? " with its own installer (it gets a Start menu entry and runs without the launcher too)." : ".") +
-                    " You need your own disc to play: the game asks for it on its first start."),
-                Update = new ActionRow("Update", () => UpdateGame(game).Watch(), "Update",
-                    "Downloads and installs the new version. Your saves, settings, disc and mods stay."),
-                Check = new ActionRow("Check for updates", () => CheckGame(game, manual: true).Watch(), "Check", "Looks for a new version now."),
-                Remove = new ActionRow("Uninstall", () => UninstallGame(game).Watch(), "Remove",
-                    $"Removes the {g.Game.ShortTitle} program. Your saves, settings, disc and mods stay, for when you install it again."),
-                OwnLauncher = new ActionRow("Open its own launcher", () => OpenOwnLauncher(game).Watch(), "Open",
-                    "This version still has a launcher of its own: update it to manage it here."),
-                Bar = Bar(),
-            };
-            gp.Bar.Maximum = 1000;
-            card.Children.Add(gp.Status);
-            card.Children.Add(gp.Bar);
-            foreach (var row in new[] { gp.Play, gp.Select, gp.Install, gp.Update, gp.Check, gp.OwnLauncher, gp.Remove }) card.Children.Add(row);
-            card.Children.Add(Indent(Hint(g.Game.About)));
-            var url = g.Game.Page ?? g.Game.RepoUrl;
-            if (g.Game.Status != CatalogGame.State.Planned)
-                card.Children.Add(new ActionRow("Project page", () => Launcher.LaunchUriAsync(new Uri(url)).Watch(), "Open", url));
-            gamePages[g.Game.Id] = gp;
-        }
+    // ----- The home screen -----
+    static readonly Dictionary<string, Avalonia.Media.Imaging.Bitmap?> icons = new();
 
-        // The launcher itself.
-        var launcherPage = MenuScreen.NewPage();
-        board.AddTab("Launcher", launcherPage);
-        var lc = Section(launcherPage, LauncherTitle);
-        launcherVersion = Indent(Status());
-        launcherVersion.Text = "Version " + Updater.AppVersion;
-        launcherVersion.Foreground = Brush(Cream);
-        lc.Children.Add(launcherVersion);
+    // A game's small picture for the rail (art/games/<id>.png, built in); none for a game the launcher doesn't know yet.
+    static Avalonia.Media.Imaging.Bitmap? EntryIcon(string id)
+    {
+        if (!icons.TryGetValue(id, out var icon)) icons[id] = icon = LoadBitmap("game-" + id + ".png");
+        return icon;
+    }
+
+    static readonly Color Quiet = Argb(40, 255, 255, 255);
+
+    HomeEntry Entry(GameInstall g)
+    {
+        gameUpdates.TryGetValue(g.Game.Id, out var update);
+        bool looked = gameReleases.TryGetValue(g.Game.Id, out var release);
+        var (badge, back, text) =
+            jobGame == g ? ("Working", Purple, Cream)
+            : g.Installed && update != null ? ("Update " + update.Version, Warn, Ink)
+            : g.Installed ? ("Installed" + (g.Version != null ? " " + g.Version : ""), Good, Ink)
+            : g.Game.Status == CatalogGame.State.Planned ? ("Planned", Quiet, CreamDim)
+            : g.Game.Status == CatalogGame.State.ComingSoon && (!looked || release == null) ? ("Coming soon", Purple, Cream)
+            : ("Not installed", Quiet, CreamDim);
+        return new HomeEntry(g.Game.Id, g.Game.ShortTitle, badge, back, text, EntryIcon(g.Game.Id), !g.Installed);
+    }
+
+    // The entries and the shown one's pane again: after anything that changes what a game can do.
+    internal void RefreshHome()
+    {
+        if (home == null) return;  // the constructor, before the screen is there
+        var entries = new List<HomeEntry>();
+        if (library == null) entries.Add(new(OneGameEntry, Game.ShortTitle, "", default, default, EntryIcon(Game.Id), false));
+        else
+        {
+            entries.AddRange(library.Games.Select(Entry));
+            entries.Add(new(LauncherEntry, "Launcher", Updater.AppVersion, Quiet, CreamDim, EntryIcon(LauncherEntry), false));
+        }
+        if (!entries.Any(e => e.Id == shown)) shown = current?.Game.Id ?? entries[0].Id;
+        home.SetEntries(entries, shown, lastAtFoot: library != null);
+        home.Show(shown == LauncherEntry ? LauncherPane()
+                  : library?.Games.FirstOrDefault(g => g.Game.Id == shown) is { } game ? GamePane(game)
+                  : OneGamePane());
+    }
+
+    // Shows a game's (or the launcher's) pane, as picking it in the rail does.
+    internal void ShowEntry(string id)
+    {
+        shown = id;
+        RefreshHome();
+        if (OpenMenu == null) home.SelectFirst();
+    }
+
+    const string SettingsSub = "Display, graphics, controls", ModsSub = "Add mods, switch them on and off", ExtrasSub = "Disc, textures and more";
+
+    // The tests' one game: Play and its three menus.
+    HomePane OneGamePane() => new(Game.SceneTitle.Skip(1).ToArray(), statusLine, statusOk ? Good : Warn, null,
+        new HomeAction("play", "Play", null, default, () => Run("play").Watch(), "Play"),
+        new HomeAction[]
+        {
+            new("settings", "Settings", SettingsSub, CreamDim, () => Run("settings").Watch()),
+            new("mods", "Mods", ModsSub, CreamDim, () => Run("mods").Watch()),
+            new("extras", "Extras", ExtrasSub, CreamDim, () => Run("extras").Watch()),
+        }, "");
+
+    HomePane GamePane(GameInstall g)
+    {
+        bool installed = g.Installed, usable = GameLibrary.Usable(g), busy = jobGame != null, mine = jobGame == g;
+        gameUpdates.TryGetValue(g.Game.Id, out var update);
+        bool looked = gameReleases.TryGetValue(g.Game.Id, out var release);
+        string name = g.Game.ShortTitle, text;
+        Color colour = CreamDim;
+        if (mine) { text = jobText; colour = Cream; }
+        else if (installed)
+        {
+            var version = g.Version;
+            text = "Installed" + (version != null ? ": version " + version : "") + ".";
+            if (!usable)
+            {
+                text += g.ProfileError != null ? " Its game.json can't be read: " + g.ProfileError
+                                               : " This version has its own launcher; update it to manage it here.";
+                colour = Warn;
+            }
+            else colour = Good;
+            if (update != null) { text += $" Version {update.Version} is out."; colour = Warn; }
+            // The launcher's game also says how it stands (its disc, running).
+            if (g == current && hasGame && statusLine.Length > 0)
+            {
+                text += "\n" + statusLine + ".";
+                if (!statusOk) colour = Warn;
+            }
+        }
+        else text = g.Game.Status switch
+        {
+            CatalogGame.State.Planned => "Not out yet: follow its project page.",
+            CatalogGame.State.ComingSoon when !looked || release == null => "Not out yet: follow its project page.",
+            _ when !looked => "Not installed. Looking for its download...",
+            _ when release == null => "Not installed. There's no download for " + (OperatingSystem.IsWindows() ? "Windows" : "Linux") + " yet.",
+            _ => $"Not installed. Version {release.Version}, a {Math.Max(1, release.AssetSize >> 20)} MB download.",
+        };
+
+        HomeAction? primary = null;
+        if (mine) { }
+        else if (usable) primary = new("play", "Play", null, default, () => PlayFrom(g).Watch(), "Play");
+        else if (installed && g.ProgramExe != null) primary = new("own", "Open its launcher", null, default, () => OpenOwnLauncher(g).Watch());
+        else if (!installed && release != null && g.Game.Status != CatalogGame.State.Planned)
+            primary = new("install", "Install", null, default, () => InstallGame(g).Watch(), "Install", !busy);
+
+        var tiles = new List<HomeAction>();
+        if (usable && !mine)
+        {
+            tiles.Add(new("settings", "Settings", SettingsSub, CreamDim, () => OpenBoard(g, "settings").Watch()));
+            tiles.Add(new("mods", "Mods", ModsSub, CreamDim, () => OpenBoard(g, "mods").Watch()));
+            tiles.Add(new("extras", "Extras", ExtrasSub, CreamDim, () => OpenBoard(g, "extras").Watch()));
+        }
+        if (installed)
+        {
+            tiles.Add(update != null
+                ? new("updates", "Update", $"To version {update.Version}; saves and settings stay", Warn, () => UpdateGame(g).Watch(), "Update", !busy)
+                : new("updates", "Updates", "Look for a new version", CreamDim, () => CheckGame(g, manual: true).Watch(), "Check", !busy));
+            tiles.Add(new("uninstall", "Uninstall", "Saves, settings, disc and mods stay", CreamDim, () => UninstallGame(g).Watch(), "Uninstall", !busy));
+        }
+        var url = g.Game.Page ?? g.Game.RepoUrl;
+        if (g.Game.Status != CatalogGame.State.Planned)
+            tiles.Add(new("page", "Project page", url.Replace("https://", "").TrimEnd('/'), CreamDim, () => Launcher.LaunchUriAsync(new Uri(url)).Watch()));
+        string about = g.Game.About;
+        if (primary?.Id == "install")
+            about += $"\n\nInstall downloads {name} from its GitHub release" +
+                     (OperatingSystem.IsWindows() ? " and runs its own installer (it gets a Start menu entry and runs without the launcher too)." : ".") +
+                     " You need your own disc to play: the game asks for it on its first start.";
+        return new HomePane(g.Game.SceneTitle.Skip(1).ToArray(), text, colour, mine ? jobProgress : null, primary, tiles, about);
+    }
+
+    HomePane LauncherPane()
+    {
+        string text = "Version " + Updater.AppVersion + ".";
+        if (!string.IsNullOrEmpty(updateStatus?.Text)) text += "\n" + updateStatus.Text;
+        var tiles = new List<HomeAction> { new("settings", "Settings", "Updates and the window", CreamDim, () => ShowBoard("launcher")) };
+        if (updater.CanCheck)
+            tiles.Add(new("check", "Updates", "Look for a new version", CreamDim, () => CheckForUpdates(manual: true).Watch(), "Check", !updating));
+        tiles.Add(new("page", "Project page", Updater.RepoUrl.Replace("https://", ""), CreamDim, () => Launcher.LaunchUriAsync(new Uri(Updater.RepoUrl)).Watch()));
+        tiles.Add(new("quit", "Quit", "Games it started keep running", CreamDim, Close, "Quit"));
+        return new HomePane(new[] { "LAUNCHER" }, text, Cream, null, null, tiles,
+            "One launcher for the FrightWorks games: it installs, updates and starts them, and has their settings. " +
+            "Every game also runs without it, from its own Start menu entry or folder.");
+    }
+
+    // ----- The launcher's own menu: its updates and its window -----
+    void BuildLauncher(MenuScreen board)
+    {
+        var page = board.Body;
+        var lc = Section(page, "Updates");
         updateStatus = Indent(Hint(""));
         if (updater.CanCheck)
         {
@@ -147,65 +263,8 @@ sealed partial class MainWindow
             updateStatus.Text = "This launcher wasn't installed with its installer (a source build), so it doesn't look for its own updates.";
             lc.Children.Add(updateStatus);
         }
-        lc = Section(launcherPage, "Window");
+        lc = Section(page, "Window");
         lc.Children.Add(LauncherWindowRow());
-        lc = Section(launcherPage, "About");
-        lc.Children.Add(Indent(Hint("One launcher for the FrightWorks games: it installs, updates and starts them, and has their settings. " +
-                                    "Every game also runs without it, from its own Start menu entry or folder.")));
-        lc.Children.Add(new ActionRow("Project page", () => Launcher.LaunchUriAsync(new Uri(Updater.RepoUrl)).Watch(), "Open", Updater.RepoUrl));
-        lc.Children.Add(new ActionRow("Quit the launcher", Close, "Quit", "Closes the launcher. Games it started keep running."));
-        RefreshGames();
-    }
-
-    internal void RefreshGames()
-    {
-        if (library == null) return;
-        foreach (var g in library.Games)
-        {
-            if (!gamePages.TryGetValue(g.Game.Id, out var page)) continue;
-            bool installed = g.Installed, usable = GameLibrary.Usable(g), busy = jobGame != null, mine = jobGame == g;
-            gameUpdates.TryGetValue(g.Game.Id, out var update);
-            bool looked = gameReleases.TryGetValue(g.Game.Id, out var release);
-            string text;
-            Color colour = CreamDim;
-            if (mine) { text = jobText; colour = Cream; }
-            else if (installed)
-            {
-                var version = g.Version;
-                text = "Installed" + (version != null ? ": version " + version : "") + ".";
-                if (!usable)
-                {
-                    text += g.ProfileError != null ? " Its game.json can't be read: " + g.ProfileError
-                                                   : " This version has its own launcher; update it to manage it here.";
-                    colour = Warn;
-                }
-                else colour = Good;
-                if (update != null) { text += $" Version {update.Version} is out."; colour = Warn; }
-                if (g == current && hasGame) text += " This is the launcher's game.";
-            }
-            else text = g.Game.Status switch
-            {
-                CatalogGame.State.Planned => "Not out yet: follow its project page.",
-                CatalogGame.State.ComingSoon when !looked || release == null => "Not out yet: follow its project page.",
-                _ when !looked => "Not installed. Looking for its download...",
-                _ when release == null => "Not installed. There's no download for " + (OperatingSystem.IsWindows() ? "Windows" : "Linux") + " yet.",
-                _ => $"Not installed. Version {release.Version}, a {Math.Max(1, release.AssetSize >> 20)} MB download.",
-            };
-            page.Status.Text = text;
-            page.Status.Foreground = Brush(colour);
-            page.Bar.IsVisible = mine;
-            page.Play.IsVisible = installed && !mine;
-            page.Select.IsVisible = usable && !(g == current && hasGame) && !mine;
-            page.Install.IsVisible = !installed && release != null && g.Game.Status != CatalogGame.State.Planned;
-            page.Update.IsVisible = installed && update != null;
-            page.Update.Label = update != null ? "Update to version " + update.Version : "Update";
-            page.Check.IsVisible = installed;
-            page.OwnLauncher.IsVisible = installed && !usable && g.ProgramExe != null && !mine;
-            page.Remove.IsVisible = installed;
-            foreach (var row in new[] { page.Install, page.Update, page.Check, page.Remove }) row.IsEnabled = !busy;
-        }
-        if (boards.TryGetValue("games", out var board) && board.IsVisible && board.Selected is { } selected && (!selected.IsEffectivelyVisible || !selected.IsEffectivelyEnabled))
-            board.SelectFirst();
     }
 
     // At start: the repo's catalog, the games' downloads and, when the player wants it, updates of the launcher and the
@@ -215,8 +274,7 @@ sealed partial class MainWindow
         var lib = library!;
         if (Environment.GetEnvironmentVariable(GameInstall.SourceVariable) == null &&
             await GameCatalog.Refresh(lib.Settings.Folder, CancellationToken.None) is { } catalog && lib.Replace(catalog))
-            RebuildGames();
-        if (!hasGame && !lib.Games.Any(g => g.Installed)) ShowBoard("games");  // nothing to play yet: what to install
+            RefreshHome();  // a game added, or one now out
         await LookUpReleases();
         if (!updater.CheckAtStart) return;
         if (updater.CanCheck) await CheckForUpdates(manual: false);
@@ -230,22 +288,12 @@ sealed partial class MainWindow
             pick = await Dialogs.Choose(this, "Game updates", ready.Count == 1 ? $"{ready[0].Game.Title} {gameUpdates[ready[0].Game.Id].Version} is out" : "New versions are out", new[]
             {
                 string.Join("\n", ready.Select(g => $"{g.Game.Title}: {g.Version ?? "?"} to {gameUpdates[g.Game.Id].Version}")),
-                "Updating keeps your saves, settings, disc and mods. Games has the updates too, and Games > Launcher turns this question off.",
+                "Updating keeps your saves, settings, disc and mods. Each game's Updates tile has them too, and Launcher > Settings turns this question off.",
             }, ("Update now", true), ("Not now", false));
         }
         finally { asking = false; }
         if (pick != 0) return;
         foreach (var g in ready) await UpdateGame(g);
-    }
-
-    // The Games menu again, for a changed catalog (a game added, or one now out).
-    void RebuildGames()
-    {
-        if (!boards.Remove("games", out var old)) return;
-        bool shown = old.IsVisible;
-        stage.Children.Remove(old);
-        AddBoard("games", "Games", BuildGames);
-        if (shown) ShowBoard("games");
     }
 
     async Task LookUpReleases()
@@ -257,7 +305,7 @@ sealed partial class MainWindow
             {
                 gameReleases[g.Game.Id] = null;  // offline: no Install until the launcher looks again (its next start, or Check)
             }
-            RefreshGames();
+            RefreshHome();
         }
     }
 
@@ -274,15 +322,16 @@ sealed partial class MainWindow
             if (manual) await Dialogs.Message(this, $"Couldn't look for a new version of {g.Game.ShortTitle}: " + e.Message);
             return;
         }
-        RefreshGames();
+        RefreshHome();
         if (manual && !gameUpdates.ContainsKey(g.Game.Id))
             await Dialogs.Message(this, $"{g.Game.ShortTitle} {g.Version} is the newest version.");
     }
 
-    async Task OpenGame(GameInstall g)
+    // One of a game's menus: the game becomes the launcher's first.
+    async Task OpenBoard(GameInstall g, string id)
     {
         await SelectGame(g);
-        CloseBoards();
+        if (g == current && boards.ContainsKey(id)) ShowBoard(id);
     }
 
     async Task PlayFrom(GameInstall g)
@@ -291,7 +340,7 @@ sealed partial class MainWindow
         if (jobGame == g) return;
         await SelectGame(g);
         CloseBoards();
-        await OnSign("play");
+        await Run("play");
     }
 
     // A release from before the shared launcher: its own launcher has its settings and disc setup.
@@ -302,21 +351,20 @@ sealed partial class MainWindow
         catch (Exception e) { await Dialogs.Message(this, $"{g.Game.ShortTitle} couldn't start: " + e.Message); }
     }
 
-    // ----- Install, update, removal: one at a time, shown on the game's page and (for the selected game) the main screen -----
+    // ----- Install, update, removal: one at a time, shown on the game's pane and in its rail entry -----
     async Task RunJob(GameInstall g, string start, Func<IProgress<GameInstall.Progress>, CancellationToken, Task> job)
     {
         if (jobGame != null) { await Dialogs.Message(this, $"Wait until {jobGame.Game.ShortTitle} is done."); return; }
         gameJob = new CancellationTokenSource();
         jobGame = g;
         jobText = start;
-        var page = gamePages.GetValueOrDefault(g.Game.Id);
-        if (page != null) page.Bar.Value = 0;
-        RefreshGames();
+        jobProgress = 0;
+        RefreshHome();
         var report = new Progress<GameInstall.Progress>(p =>
         {
             jobText = p.Text;
-            if (page != null) { page.Bar.Value = (int)Math.Round(Math.Clamp(p.Fraction, 0, 1) * 1000); page.Status.Text = p.Text; }
-            if (g == current) scene.SetStatus($"{g.Game.ShortTitle}: {p.Text}", false);
+            jobProgress = p.Fraction;
+            RefreshHome();
         });
         try { await job(report, gameJob.Token); }
         finally
@@ -324,7 +372,7 @@ sealed partial class MainWindow
             jobGame = null;
             gameJob.Dispose();
             gameJob = null;
-            RefreshGames();
+            RefreshHome();
             RefreshDisc();
         }
     }
@@ -343,7 +391,8 @@ sealed partial class MainWindow
         gameUpdates.Remove(g.Game.Id);
         // The first game, or the one the player just got: the launcher's game.
         if (GameLibrary.Usable(g) && (!hasGame || current == null)) await SelectGame(g);
-        RefreshGames();
+        else FindControllerLibrary();
+        RefreshHome();
     }
 
     async Task UpdateGame(GameInstall g)
@@ -364,7 +413,7 @@ sealed partial class MainWindow
         // The new version's profile and pages (a game that had its own launcher is the launcher's now).
         if (g == current && GameLibrary.Usable(g)) { hasGame = false; await SelectGame(g); }
         else if (!hasGame && GameLibrary.Usable(g)) await SelectGame(g);
-        RefreshGames();
+        RefreshHome();
     }
 
     async Task UninstallGame(GameInstall g)
@@ -389,7 +438,7 @@ sealed partial class MainWindow
         lookedUp.Remove(g.Game.Id);
         if (error != null) await Dialogs.Message(this, $"Uninstalling {g.Game.ShortTitle} failed: {error}");
         if (!hasGame && library!.Startup() is { } other) await SelectGame(other);
-        RefreshGames();
+        RefreshHome();
         await LookUpReleases();
     }
 }

@@ -1,8 +1,10 @@
 # Packages the FrightWorks Launcher for Windows into dist\:
 #   powershell -ExecutionPolicy Bypass -File tools\package-launcher.ps1 [-Zip] [-Installer [-Feed <dir>] [-NoDownload]] [-Version <v>]
-# Always: publish\FrightWorks-Launcher.exe (self-contained single file, no .NET install needed).
-# -Zip: dist\FrightWorks-Launcher-<ver>-Windows-x64.zip, the exe and portable.txt in a FrightWorks-Launcher folder. That
-#   copy keeps its settings in LauncherData beside it and only says when a newer release is out.
+# Always: publish\FrightWorks-Launcher.exe (self-contained single file, no .NET install needed) with the controller
+#   library beside it: SDL3.dll from SDL's official release, downloaded once into dist\.sdl and checked against its
+#   SHA-256. The zip and the installer hold both.
+# -Zip: dist\FrightWorks-Launcher-<ver>-Windows-x64.zip, the exe, SDL3.dll and portable.txt in a FrightWorks-Launcher
+#   folder. That copy keeps its settings in LauncherData beside it and only says when a newer release is out.
 # -Installer: Velopack's FrightWorks-Launcher-win-Setup.exe, the full package, a delta from the previous release and
 #   releases.win.json in -Feed (default dist\installer). The installed launcher updates itself from these on the repo's
 #   GitHub Releases, and the games' helpers download the Setup.exe by that name (helper\LauncherOffer.cs). It first
@@ -14,6 +16,10 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $VpkVersion = '1.2.161'  # keep in step with the Velopack PackageReference in FrightWorks.Launcher.csproj
 $RepoUrl = 'https://github.com/FrightWorks/FrightWorks-launcher'
+# The controller library: the games' SDL version (AURORA_SDL3_VERSION in a game repo's wiicompiled/aurora-main/CMakeLists.txt).
+# Keep in step with tools/build-sdl.sh.
+$SdlVersion = '3.4.4'
+$SdlSha256 = '501753053faa70fd4183e5322bbaee460984ead4fd056e334a3088847dad8886'  # SDL3-<version>-win32-x64.zip
 if (-not $Version) {
     $Version = ([xml](Get-Content -Raw "$root\version.props")).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
 }
@@ -24,14 +30,35 @@ Remove-Item -Recurse -Force $publish -ErrorAction SilentlyContinue
 dotnet publish "$root\FrightWorks.Launcher.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o $publish
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
 $exe = "$publish\FrightWorks-Launcher.exe"
-Write-Host "DONE: $exe"
 $dist = "$root\dist"
 New-Item -ItemType Directory -Force $dist | Out-Null
+
+# SDL3.dll and its license, from SDL's own release zip.
+$sdl = "$dist\.sdl\$SdlVersion"
+if (-not (Test-Path -LiteralPath "$sdl\SDL3.dll")) {
+    New-Item -ItemType Directory -Force $sdl | Out-Null
+    $sdlZip = "$sdl\SDL3-$SdlVersion-win32-x64.zip"
+    if (-not (Test-Path -LiteralPath $sdlZip)) {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $ProgressPreference = 'SilentlyContinue'
+        Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/libsdl-org/SDL/releases/download/release-$SdlVersion/SDL3-$SdlVersion-win32-x64.zip" -OutFile $sdlZip
+    }
+    $hash = (Get-FileHash -LiteralPath $sdlZip -Algorithm SHA256).Hash
+    if ($hash -ne $SdlSha256) { throw "SDL3-$SdlVersion-win32-x64.zip doesn't have the expected SHA-256 ($hash): $sdlZip" }
+    Expand-Archive -LiteralPath $sdlZip -DestinationPath "$sdl\unpacked" -Force
+    Copy-Item -LiteralPath "$sdl\unpacked\SDL3.dll" -Destination $sdl -Force
+    Copy-Item -LiteralPath "$sdl\unpacked\LICENSE.txt" -Destination "$sdl\SDL3-LICENSE.txt" -Force
+    Remove-Item -Recurse -Force "$sdl\unpacked"
+}
+$sdlFiles = "$sdl\SDL3.dll", "$sdl\SDL3-LICENSE.txt"
+Copy-Item -LiteralPath $sdlFiles -Destination $publish -Force
+Write-Host "DONE: $exe (SDL $SdlVersion beside it)"
 
 # The program on its own, in a clean folder (publish\ also holds .pdb files).
 function Stage([string]$to, [switch]$Portable) {
     New-Item -ItemType Directory -Force $to | Out-Null
     Copy-Item -LiteralPath $exe -Destination $to -Force
+    Copy-Item -LiteralPath $sdlFiles -Destination $to -Force
     if ($Portable) { Set-Content -LiteralPath "$to\portable.txt" -Value 'Keeps the launcher''s settings in LauncherData beside it. Delete this file to use %LOCALAPPDATA%\FrightWorks-Launcher-Data instead.' }
 }
 

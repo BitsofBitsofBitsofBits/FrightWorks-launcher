@@ -10,7 +10,7 @@ namespace FrightWorks;
 // delta package and restarts into the new version. A copy with portable.txt beside it (the Windows zip) or release.txt
 // (the Linux .tar.gz, tools/package-launcher.sh) can't update itself: it only says a newer release is out and opens its
 // page. A source build never checks.
-// Launcher.toml [launcher]: check_updates = false turns the check at start off (Games > Launcher); skip_update = "<ver>"
+// Launcher.toml [launcher]: check_updates = false turns the check at start off (Launcher > Settings); skip_update = "<ver>"
 // is the version the player chose to skip. FRIGHTWORKS_UPDATE_SOURCE (a folder or URL holding a vpk pack output)
 // replaces GitHub for testing an update.
 sealed class Updater

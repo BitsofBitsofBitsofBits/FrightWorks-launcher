@@ -7,7 +7,7 @@ comes from each game repo's `launcher-game/game.json`. It reaches the launcher t
   `data/achievements.inc`). The launcher reads it from the installed game when that game is selected
   (`GameInstall.Profile`, `GameProfile.FromGameFolder`); a game's package script copies both (no100f:
   `tools/package-scooby.ps1`, `tools/package-linux.sh`). A release without it (one that shipped its own launcher) shows
-  in Games with only Update, Uninstall and "Open its own launcher".
+  on the main screen with only Updates, Uninstall and "Open its launcher".
 - **Built into the game's helper** (`helper/`, below), which the game repo builds with `-p:GameRepo=<its root>` (the
   default is the folder two up, when this repo is its `launcher/` submodule). The helper embeds it, as the per-game
   launcher did.
@@ -35,7 +35,7 @@ start of an installed game with no FrightWorks Launcher offers it once (`helper/
 | `name` | yes | What players call the program in dialogs, update questions and the About page ("FrightWorks"). |
 | `title` | yes | The launcher's title while the game is selected, the helper's product name and Discord's activity name ("FrightWorks: Night of 100 Frights"). |
 | `shortTitle` | yes | The game on its own ("Night of 100 Frights"). |
-| `sceneTitle` | no | The title in the sky on the main screen: a small first line, then one or more big ones. Defaults to `name` and `shortTitle` in capitals. |
+| `sceneTitle` | no | The game's title in the launcher: a small first line (the brand), then one or more big ones (the name on the home screen). Defaults to `name` and `shortTitle` in capitals. |
 | `exePrefix` | yes | `<exePrefix>(.exe)` is the helper, `<exePrefix>-Game(.exe)` the game in `data/` beside it (`<exePrefix>-Launcher` in releases before the helper). No spaces. Must match the catalog's. |
 | `repo` | yes | `owner/name` on GitHub: the About page's project link. (Downloads and updates use the catalog's `repo`.) |
 | `page` | no | The game's web page. |

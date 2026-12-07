@@ -376,7 +376,6 @@ static class LauncherLayoutTests
         Check(!window.GameOwnsControllers && File.ReadAllText(config) == initialConfig,
               "Service-disabled construction/refresh changed ownership or saved preferences");
         Check(window.padStatus.Text?.StartsWith("Looking") == false, "Controller detection status was not filled in");
-        window.scene.Showcase(false);
 
         // ----- Mods page: the status of a patch mod appears once its background check is done; the generated folder stays out of the list -----
         window.ShowBoard("mods");
@@ -394,16 +393,17 @@ static class LauncherLayoutTests
         window.CloseBoards();
         Pump();
 
-        // On the main screen the pointer moves the selected sign too (one lit sign, as with the pad).
-        foreach (var sign in new[] { "settings", "extras" })
+        // On the home screen the pointer moves the selection too (one lit item, as with the pad).
+        Point Middle(Control c) => c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), window)!.Value;
+        foreach (var tile in new[] { "settings", "extras" })
         {
-            window.MouseMove(window.scene.TranslatePoint(window.scene.SignCenter(sign)!.Value, window)!.Value);
+            window.MouseMove(Middle(window.home.Item(tile)!));
             Pump();
-            Check(window.scene.FocusedSign == sign, $"Moving the pointer over the {sign} sign didn't select it");
+            Check(window.home.SelectedId == tile, $"Moving the pointer over the {tile} tile didn't select it");
         }
         window.MouseMove(new Point(1, 1));
         Pump();
-        Check(window.scene.FocusedSign == "extras", "Moving the pointer off the signs changed the selection");
+        Check(window.home.SelectedId == "extras", "Moving the pointer off the tiles changed the selection");
 
         var settings = window.boards["settings"];
 
@@ -416,7 +416,7 @@ static class LauncherLayoutTests
             var stage = (Control)window.Content!;
             string page = pageName ?? name;
             window.SaveShot(Path.Combine(output, $"{window.ClientSize.Width:0}x{window.ClientSize.Height:0}-{page}.png"));
-            // Full window, as F10: the menu covers the mansion; header, list, details and prompts inside it and apart.
+            // Full window, as F10: the menu covers the home screen; header, list, details and prompts inside it and apart.
             Check(board.Bounds == new Rect(stage.Bounds.Size), $"{page}: menu {board.Bounds} doesn't fill the window {stage.Bounds.Size}");
             var parts = board.Children.Skip(1).ToList();  // after the backdrop
             foreach (var part in parts)
@@ -485,10 +485,12 @@ static class LauncherLayoutTests
             window.Height = size.Height;
             Pump();
             Check(Math.Abs(window.ClientSize.Width - size.Width) < 1, $"window did not take {size}: {window.ClientSize}");
-            // The main screen at this size, for checking the art by eye (title, house, signs, background).
+            // The home screen at this size, for checking it by eye, with every item inside the window.
             window.CloseBoards();
-            window.scene.Showcase(false);
             Pump();
+            foreach (var item in window.home.Rail.Concat(window.home.PaneItems))
+                Check(new Rect(window.ClientSize).Contains(new Rect(item.TranslatePoint(default, window)!.Value, item.Bounds.Size)),
+                      $"{size.Width}x{size.Height}: the home screen's {item.Id} is outside the window");
             window.SaveShot(Path.Combine(output, $"{window.ClientSize.Width:0}x{window.ClientSize.Height:0}-main.png"));
             Validate("settings");
             Validate("settings", 1, "graphics");
@@ -818,8 +820,8 @@ static class LauncherLayoutTests
             window.CloseBoards();
             window.launchInFixture = true;  // services stay off (no controller polling); only the launch is allowed
             Pump();
-            var play = window.scene.SignCenter("play")!.Value;
-            var at = window.scene.TranslatePoint(play, window)!.Value;
+            var playButton = window.home.Item("play")!;
+            var at = playButton.TranslatePoint(new Point(playButton.Bounds.Width / 2, playButton.Bounds.Height / 2), window)!.Value;
             window.MouseMove(at);
             window.MouseDown(at, MouseButton.Left);
             window.MouseUp(at, MouseButton.Left);

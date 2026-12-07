@@ -2,17 +2,19 @@ using System.Runtime.InteropServices;
 
 namespace FrightWorks;
 
-// Connected gamepads, read with the game's own SDL3 library so the launcher sees the same controller types as the game
-// (button prompts, Xbox layout). SDL runs on its own thread (its device notifications need that thread's message
-// loop); HIDAPI is off, so the launcher never sends anything to a controller. Paused while the game runs.
-// On Linux the game has SDL built in: a libSDL3.so.0 beside the game is used if there is one, else the system's.
+// Connected gamepads, read with SDL3, the games' version, so the launcher sees the same controller types as the game
+// (button prompts, Xbox layout): the library a release has beside the launcher (tools/package-launcher.*), else an
+// installed game's (GameLibrary.ControllerFolder). SDL runs on its own thread (its device notifications need that
+// thread's message loop); HIDAPI is off, so the launcher never sends anything to a controller. Paused while the game
+// runs. On Linux the games have SDL built in: with no libSDL3.so.0 in the folder, the system's is used.
 sealed class Gamepads : IDisposable
 {
     public enum Kind { Other, Xbox, PlayStation, Switch, GameCube }
     public sealed record Pad(string Name, Kind Kind);
 
     public static string LibraryName => OperatingSystem.IsWindows() ? "SDL3.dll" : "libSDL3.so.0";
-    readonly string sdlPath;
+    string sdlPath;
+    volatile bool loaded;
     readonly object gate = new();
     IReadOnlyList<Pad> pads = Array.Empty<Pad>();
     IReadOnlyList<ControllerSample> samples = Array.Empty<ControllerSample>();
@@ -21,6 +23,18 @@ sealed class Gamepads : IDisposable
 
     public Gamepads(string gameFolder) => sdlPath = Path.Combine(gameFolder, LibraryName);
 
+    // Another folder to load SDL3 from (the launcher's first game has just been installed, and it brings one). Only while
+    // none is loaded: a loaded library stays for as long as the launcher runs.
+    public void Use(string folder)
+    {
+        var path = Path.Combine(folder, LibraryName);
+        if (loaded || path == sdlPath || thread is { IsAlive: true }) return;
+        thread = null;
+        sdlPath = path;
+        Available = true;
+        Error = null;
+    }
+
     // False when SDL3 is missing or failed to start (no detection; the launcher works without it).
     public bool Available { get; private set; } = true;
     public string? Error { get; private set; }
@@ -28,6 +42,7 @@ sealed class Gamepads : IDisposable
     public IReadOnlyList<Pad> Connected { get { lock (gate) return pads; } }
     public IReadOnlyList<ControllerSample> Samples { get { lock (gate) return samples; } }
     internal bool Polling => thread != null;
+    internal bool Loaded => loaded;
 
     public void Start()
     {
@@ -61,9 +76,10 @@ sealed class Gamepads : IDisposable
         IntPtr lib = IntPtr.Zero;
         try
         {
-            bool loaded = File.Exists(sdlPath) ? NativeLibrary.TryLoad(sdlPath, out lib)
+            bool found = File.Exists(sdlPath) ? NativeLibrary.TryLoad(sdlPath, out lib)
                         : !OperatingSystem.IsWindows() && NativeLibrary.TryLoad(LibraryName, out lib);
-            if (!loaded) throw new InvalidOperationException($"{LibraryName} is missing or could not be loaded.");
+            if (!found) throw new InvalidOperationException($"{LibraryName} is missing or could not be loaded.");
+            loaded = true;
             var api = new Api(lib);
             if (!SetHint(api, "SDL_JOYSTICK_HIDAPI", "0") || !SetHint(api, "SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1"))
                 throw new InvalidOperationException("SDL could not configure read-only launcher controller input.");

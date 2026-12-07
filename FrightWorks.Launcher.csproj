@@ -38,19 +38,11 @@
     <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="art\mansion.png" LogicalName="FrightWorks.mansion.png" />
-    <EmbeddedResource Include="art\mansion.json" LogicalName="FrightWorks.mansion.json" />
-    <EmbeddedResource Include="art\dog.png" LogicalName="FrightWorks.dog.png" />
-    <EmbeddedResource Include="art\ghost.png" LogicalName="FrightWorks.ghost.png" />
-    <EmbeddedResource Include="art\background.png" LogicalName="FrightWorks.background.png" />
-    <EmbeddedResource Include="art\cloud1.png" LogicalName="FrightWorks.cloud1.png" />
-    <EmbeddedResource Include="art\cloud2.png" LogicalName="FrightWorks.cloud2.png" />
-    <EmbeddedResource Include="art\cloud3.png" LogicalName="FrightWorks.cloud3.png" />
-    <EmbeddedResource Include="art\fog1.png" LogicalName="FrightWorks.fog1.png" />
-    <EmbeddedResource Include="art\fog2.png" LogicalName="FrightWorks.fog2.png" />
-    <EmbeddedResource Include="art\fog3.png" LogicalName="FrightWorks.fog3.png" />
-    <EmbeddedResource Include="art\beam.png" LogicalName="FrightWorks.beam.png" />
-    <EmbeddedResource Include="art\flare.png" LogicalName="FrightWorks.flare.png" />
+    <!-- The games' small pictures for the home screen's rail (art/games/<catalog id>.png, 128 px; launcher.png is the
+         launcher's own entry). A game without one gets its initial. -->
+    <EmbeddedResource Include="art\games\*.png" LogicalName="FrightWorks.game-%(Filename).png" />
+    <!-- The button prompts' pictures (art/buttons/<family>-<button>.png, 96 px; README: Controllers). -->
+    <EmbeddedResource Include="art/buttons/*.png" LogicalName="FrightWorks.button-%(Filename).png" />
     <EmbeddedResource Include="frightworks.ico" LogicalName="FrightWorks.frightworks.ico" />
     <AvaloniaResource Include="fonts\LuckiestGuy-Regular.ttf" />
   </ItemGroup>
