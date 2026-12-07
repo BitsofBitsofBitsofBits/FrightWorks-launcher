@@ -1,0 +1,19 @@
+<Project>
+  <!-- The game the launcher tests run with: no100f's profile and achievement list, embedded in the test program (the
+       launcher has no game of its own; GameProfile finds it in the entry assembly). The game checkout is the folder
+       above this repo when it is that game's launcher/ submodule, or -p:GameRepo=<path>. -->
+  <PropertyGroup>
+    <GameRepo Condition="'$(GameRepo)' == ''">$(MSBuildThisFileDirectory)../..</GameRepo>
+    <GameRepo>$([System.IO.Path]::GetFullPath('$(GameRepo)'))</GameRepo>
+    <_TestGameJson Condition="Exists('$(GameRepo)/launcher-game/game.json')">$([System.IO.File]::ReadAllText('$(GameRepo)/launcher-game/game.json'))</_TestGameJson>
+    <_TestAchievements>$([System.Text.RegularExpressions.Regex]::Match($(_TestGameJson), '"achievements"\s*:\s*"([^"]*)"').Groups[1].Value)</_TestAchievements>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(GameRepo)/launcher-game/game.json" LogicalName="FrightWorks.game.json" />
+    <EmbeddedResource Include="$(GameRepo)/$(_TestAchievements)" LogicalName="FrightWorks.achievement_catalog" Condition="'$(_TestAchievements)' != ''" />
+  </ItemGroup>
+  <Target Name="FrightWorksTestGame" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(GameRepo)/launcher-game/game.json')"
+           Text="No FrightWorks game checkout at $(GameRepo): run the tests from a game's launcher/ submodule, or pass -p:GameRepo=&lt;its path&gt;." />
+  </Target>
+</Project>

@@ -1,45 +1,27 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The game this launcher is built for: a FrightWorks game checkout (FrightWorks-no100f, FrightWorks-unmasked), which
-       has this repo as its launcher/ submodule, so the default is the folder above. It supplies the game profile
-       (launcher-game/game.json: names, disc, folders, features; docs/game-profile.md), the release version
-       (version.props), its achievement list if it has one, and the build ID script. -p:GameRepo=<path> points a separate
-       checkout of this repo at one. -->
-  <PropertyGroup>
-    <GameRepo Condition="'$(GameRepo)' == ''">$(MSBuildThisFileDirectory)..</GameRepo>
-    <GameRepo>$([System.IO.Path]::GetFullPath('$(GameRepo)'))</GameRepo>
-  </PropertyGroup>
-  <!-- <Version>: the game's release version, kept in one place in the game repo. -->
-  <Import Project="$(GameRepo)/version.props" Condition="Exists('$(GameRepo)/version.props')" />
-  <!-- The few profile values MSBuild needs, read with a pattern (each of these keys appears once in game.json); the
-       launcher reads the rest at run time (GameProfile.cs). An icon.ico beside game.json replaces the FrightWorks one. -->
-  <PropertyGroup>
-    <GameProfile>$(GameRepo)/launcher-game/game.json</GameProfile>
-    <_GameJson Condition="Exists('$(GameProfile)')">$([System.IO.File]::ReadAllText('$(GameProfile)'))</_GameJson>
-    <GameExePrefix>$([System.Text.RegularExpressions.Regex]::Match($(_GameJson), '"exePrefix"\s*:\s*"([^"]*)"').Groups[1].Value)</GameExePrefix>
-    <GameTitle>$([System.Text.RegularExpressions.Regex]::Match($(_GameJson), '"title"\s*:\s*"([^"]*)"').Groups[1].Value)</GameTitle>
-    <GameAchievements>$([System.Text.RegularExpressions.Regex]::Match($(_GameJson), '"achievements"\s*:\s*"([^"]*)"').Groups[1].Value)</GameAchievements>
-    <GameIcon Condition="Exists('$(GameRepo)/launcher-game/icon.ico')">$(GameRepo)/launcher-game/icon.ico</GameIcon>
-    <GameIcon Condition="'$(GameIcon)' == ''">frightworks.ico</GameIcon>
-  </PropertyGroup>
+  <!-- The FrightWorks launcher: one program for every FrightWorks game (games/catalog.json). It installs, updates and starts
+       them and has their settings; each game ships its own profile (game.json) beside its exe, which the launcher reads
+       from the installed game (GameProfile). Released from this repo with its own installer (tools/package-launcher.*).
+       The games' helper, which each game repo builds with its own profile, is helper/FrightWorks.Helper.csproj. -->
+  <Import Project="version.props" />
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>$(GameExePrefix)-Launcher</AssemblyName>
+    <AssemblyName>FrightWorks-Launcher</AssemblyName>
     <RootNamespace>FrightWorks</RootNamespace>
-    <Product>$(GameTitle)</Product>
+    <Product>FrightWorks Launcher</Product>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <InvariantGlobalization>true</InvariantGlobalization>
     <DebugType>embedded</DebugType>
-    <ApplicationIcon>$(GameIcon)</ApplicationIcon>
+    <ApplicationIcon>frightworks.ico</ApplicationIcon>
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="$(GameProfile)" LogicalName="FrightWorks.game.json" />
-    <EmbeddedResource Include="$(GameRepo)/$(GameAchievements)" LogicalName="FrightWorks.achievement_catalog" Condition="'$(GameAchievements)' != ''" />
+    <EmbeddedResource Include="games\catalog.json" LogicalName="FrightWorks.catalog.json" />
     <!-- The UI (Windows and Linux): Avalonia draws the whole window itself with Skia. -->
     <PackageReference Include="Avalonia" Version="12.1.5" />
     <PackageReference Include="Avalonia.Desktop" Version="12.1.5" />
@@ -51,7 +33,8 @@
          the repo root's Directory.Build.targets, stops that without an environment variable. Keep the version in step
          with the one Avalonia depends on (a lower pin fails restore with NU1605). -->
     <PackageReference Include="Avalonia.BuildServices" Version="11.3.2" ExcludeAssets="all" PrivateAssets="all" />
-    <!-- The installer and updates (Velopack): keep in step with $VpkVersion in tools\package-scooby.ps1. -->
+    <!-- The installer and updates (Velopack), its own and the games': keep in step with $VpkVersion in
+         tools\package-launcher.ps1 and the games' packaging, and with helper\FrightWorks.Helper.csproj. -->
     <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>
   <ItemGroup>
@@ -68,7 +51,7 @@
     <EmbeddedResource Include="art\fog3.png" LogicalName="FrightWorks.fog3.png" />
     <EmbeddedResource Include="art\beam.png" LogicalName="FrightWorks.beam.png" />
     <EmbeddedResource Include="art\flare.png" LogicalName="FrightWorks.flare.png" />
-    <EmbeddedResource Include="$(GameIcon)" LogicalName="FrightWorks.frightworks.ico" />
+    <EmbeddedResource Include="frightworks.ico" LogicalName="FrightWorks.frightworks.ico" />
     <AvaloniaResource Include="fonts\LuckiestGuy-Regular.ttf" />
   </ItemGroup>
   <ItemGroup>
@@ -76,37 +59,33 @@
     <InternalsVisibleTo Include="LauncherHdrTests" />
     <InternalsVisibleTo Include="LauncherControllerTests" />
     <InternalsVisibleTo Include="LauncherRemovalTests" />
-    <Compile Remove="tests\**" />
+    <InternalsVisibleTo Include="LauncherLibraryTests" />
+    <Compile Remove="tests\**;helper\**" />
   </ItemGroup>
-  <Target Name="FrightWorksGameRepo" BeforeTargets="PrepareForBuild">
-    <Error Condition="!Exists('$(GameRepo)/version.props') or !Exists('$(GameProfile)')"
-           Text="No FrightWorks game checkout at $(GameRepo) (it needs version.props and launcher-game/game.json): build the launcher as that repo's launcher/ submodule, or pass -p:GameRepo=&lt;its path&gt;." />
-    <Error Condition="'$(GameExePrefix)' == '' or '$(GameTitle)' == ''" Text="$(GameProfile) has no exePrefix or title." />
-    <Error Condition="'$(GameAchievements)' != '' and !Exists('$(GameRepo)/$(GameAchievements)')"
-           Text="$(GameProfile) names an achievement list that isn't there: $(GameAchievements)." />
-  </Target>
-  <!-- The build ID (footer pill) goes in InformationalVersion: the game's own rules and text, from the game repo's
-       wiicompiled/runtime/cmake/build_info.cmake (release = clean checkout at tag v<Version>: just the version, else
-       "<Version> branch@commit[+diff hash]", all of the game repo). Needs the portable CMake in its toolchain/
-       (tools/build-no100f.ps1 or tools/build-no100f-linux.sh installs it) or CMakeExe=<path>; without one the ID says so. -->
-  <PropertyGroup>
-    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <CMakeExe Condition="'$(CMakeExe)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">$(GameRepo)/toolchain/CMake/bin/cmake.exe</CMakeExe>
-    <CMakeExe Condition="'$(CMakeExe)' == ''">$(GameRepo)/toolchain/CMake/bin/cmake</CMakeExe>
-  </PropertyGroup>
+  <!-- The build ID (footer pill) in InformationalVersion: the version alone for a clean checkout at its tag v<Version>,
+       else "<Version> branch@commit" (+dirty) from git; without git it says so. -->
   <Target Name="FrightWorksBuildId" BeforeTargets="GetAssemblyVersion">
     <PropertyGroup>
-      <_BuildIdRepo>$(GameRepo.Replace('\', '/'))</_BuildIdRepo>
-      <_BuildIdFile>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'build_id.txt'))</_BuildIdFile>
+      <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     </PropertyGroup>
-    <Exec Condition="Exists('$(CMakeExe)')" StandardOutputImportance="low"
-          Command="&quot;$(CMakeExe)&quot; &quot;-DREPO=$(_BuildIdRepo)&quot; &quot;-DOUT=$(_BuildIdFile.Replace('\', '/'))&quot; -P &quot;$(_BuildIdRepo)/wiicompiled/runtime/cmake/build_info.cmake&quot;" />
-    <ReadLinesFromFile Condition="Exists('$(CMakeExe)')" File="$(_BuildIdFile)">
-      <Output TaskParameter="Lines" PropertyName="_BuildId" />
-    </ReadLinesFromFile>
+    <Exec Command="git describe --tags --exact-match --dirty" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low"
+          StandardErrorImportance="low" WorkingDirectory="$(MSBuildProjectDirectory)">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_GitTag" />
+      <Output TaskParameter="ExitCode" PropertyName="_GitTagExit" />
+    </Exec>
+    <Exec Command="git rev-parse --abbrev-ref HEAD" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low"
+          StandardErrorImportance="low" WorkingDirectory="$(MSBuildProjectDirectory)">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_GitBranch" />
+    </Exec>
+    <Exec Command="git describe --always --dirty --abbrev=8" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low"
+          StandardErrorImportance="low" WorkingDirectory="$(MSBuildProjectDirectory)">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_GitCommit" />
+      <Output TaskParameter="ExitCode" PropertyName="_GitExit" />
+    </Exec>
     <PropertyGroup>
-      <InformationalVersion>$(_BuildId)</InformationalVersion>
-      <InformationalVersion Condition="'$(_BuildId)' == ''">$(Version) (unknown build: no CMake)</InformationalVersion>
+      <InformationalVersion Condition="'$(_GitTagExit)' == '0' and '$(_GitTag)' == 'v$(Version)'">$(Version)</InformationalVersion>
+      <InformationalVersion Condition="'$(InformationalVersion)' == '' and '$(_GitExit)' == '0'">$(Version) $(_GitBranch)@$(_GitCommit)</InformationalVersion>
+      <InformationalVersion Condition="'$(InformationalVersion)' == ''">$(Version) (unknown build: no git)</InformationalVersion>
     </PropertyGroup>
   </Target>
 </Project>

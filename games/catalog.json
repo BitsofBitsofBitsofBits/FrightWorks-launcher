@@ -1,0 +1,38 @@
+{
+  "games": [
+    {
+      "id": "no100f",
+      "title": "FrightWorks: Night of 100 Frights",
+      "shortTitle": "Night of 100 Frights",
+      "sceneTitle": ["FRIGHTWORKS", "NIGHT OF", "100 FRIGHTS"],
+      "status": "available",
+      "repo": "FrightWorks/FrightWorks-no100f",
+      "page": "https://frightworks.dev/games/no100f/",
+      "packId": "FrightWorks",
+      "exePrefix": "FrightWorks-No100F",
+      "about": "The PC port of Scooby-Doo! Night of 100 Frights (GameCube). Plays from your own USA disc (GIHE78, version 1.01)."
+    },
+    {
+      "id": "unmasked",
+      "title": "FrightWorks: Unmasked",
+      "shortTitle": "Unmasked",
+      "sceneTitle": ["FRIGHTWORKS", "UNMASKED"],
+      "status": "comingSoon",
+      "repo": "FrightWorks/FrightWorks-unmasked",
+      "packId": "FrightWorks-Unmasked",
+      "exePrefix": "FrightWorks-Unmasked",
+      "about": "The PC port of Scooby-Doo! Unmasked (GameCube), in the works. Will play from your own USA disc (G5DE78)."
+    },
+    {
+      "id": "mayhem",
+      "title": "FrightWorks: Mystery Mayhem",
+      "shortTitle": "Mystery Mayhem",
+      "sceneTitle": ["FRIGHTWORKS", "MYSTERY", "MAYHEM"],
+      "status": "planned",
+      "repo": "FrightWorks/FrightWorks-mayhem",
+      "packId": "FrightWorks-Mayhem",
+      "exePrefix": "FrightWorks-Mayhem",
+      "about": "A PC port of Scooby-Doo! Mystery Mayhem (GameCube), planned."
+    }
+  ]
+}

@@ -10,7 +10,7 @@ using Avalonia.Threading;
 namespace FrightWorks;
 
 // The Avalonia application: Fluent's dark theme recoloured in the launcher's purples, lime and cream, and the start
-// (an offer to copy an earlier version's files first, then the launcher window).
+// (the launcher window on the game picked last time, with an offer to copy an earlier copy's files into it first).
 sealed class App : Application
 {
     public static WindowIcon? Icon
@@ -103,20 +103,18 @@ sealed class App : Application
         {
             int shots = Array.IndexOf(args, "--shots");
             bool selftest = args.Contains("--selftest");
-            var paths = DataPaths.Find();
-            if (shots < 0 && !selftest)
-            {
-                if (paths.Portable) paths.RemoveOldShippedCopies();
-            }
+            bool services = shots < 0 && !selftest;
+            // Every game of the catalog, the selected one first; its files are the window's (MainWindow.SelectGame).
+            var library = new GameLibrary(LauncherSettings.Find());
             var window = new MainWindow(shots >= 0 && shots + 1 < args.Length ? args[shots + 1] : null,
-                                        dataPaths: paths, enableServices: shots < 0 && !selftest);
+                                        enableServices: services, library: library);
             desktop.MainWindow = window;
             desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
             if (selftest) window.Opened += (_, _) => window.Close();
             window.Show();
-            if (shots < 0 && !selftest)
+            if (services)
             {
-                await DataImport.OfferAtStart(paths, MainWindow.AppTitle, window);
+                await window.OfferImport();
                 if (window.IsVisible)
                 {
                     window.CompleteStartup();

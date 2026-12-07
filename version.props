@@ -1,0 +1,6 @@
+<Project>
+  <!-- The launcher's release version, in one place: the exe, the installer (tools/package-launcher.*) and the tag v<Version>. -->
+  <PropertyGroup>
+    <Version>2.0.0</Version>
+  </PropertyGroup>
+</Project>

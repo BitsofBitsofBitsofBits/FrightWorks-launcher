@@ -5,27 +5,33 @@ using Velopack.Sources;
 
 namespace FrightWorks;
 
-// New versions. The installed game (Velopack, from the installer) updates itself from the project's GitHub Releases:
-// the launcher asks at start (MainForm), downloads the full or delta package and restarts into the new version. The
-// zip can't update itself: it only says a newer release is out and opens its page. A dev tree never checks.
-// Config.toml [launcher]: check_updates = false turns the check at start off (Extras > About); skip_update = "<ver>"
+// New versions of the launcher itself (the games' own updates are GameInstall's). The installed launcher (Velopack,
+// from its installer) updates itself from the launcher repo's GitHub Releases: it asks at start, downloads the full or
+// delta package and restarts into the new version. A copy with portable.txt beside it (the Windows zip) or release.txt
+// (the Linux .tar.gz, tools/package-launcher.sh) can't update itself: it only says a newer release is out and opens its
+// page. A source build never checks.
+// Launcher.toml [launcher]: check_updates = false turns the check at start off (Games > Launcher); skip_update = "<ver>"
 // is the version the player chose to skip. FRIGHTWORKS_UPDATE_SOURCE (a folder or URL holding a vpk pack output)
-// replaces GitHub for testing an update (docs/testing.md).
+// replaces GitHub for testing an update.
 sealed class Updater
 {
-    public static string RepoUrl => GameProfile.Current.RepoUrl;
+    public const string Repo = "FrightWorks/FrightWorks-launcher";
+    public static string RepoUrl => "https://github.com/" + Repo;
     public const string SourceVariable = "FRIGHTWORKS_UPDATE_SOURCE";
 
-    // A newer version: Info for the installed game, PageUrl (the release page) for the zip.
+    // A newer version: Info for the installed launcher, PageUrl (the release page) for the zip and the .tar.gz.
     public sealed record Found(string Version, UpdateInfo? Info, string? PageUrl);
 
-    readonly DataPaths paths;
-    readonly UpdateManager? manager;  // the installed game only
+    readonly LauncherSettings settings;
+    readonly UpdateManager? manager;  // the installed launcher only
+    readonly bool portable;
 
-    public Updater(DataPaths paths)
+    public Updater(LauncherSettings settings)
     {
-        this.paths = paths;
-        if (paths.DevTree || paths.Portable) return;
+        this.settings = settings;
+        portable = File.Exists(Path.Combine(AppContext.BaseDirectory, "portable.txt")) ||
+                   File.Exists(Path.Combine(AppContext.BaseDirectory, "release.txt"));
+        if (portable) return;
         try
         {
             var custom = Environment.GetEnvironmentVariable(SourceVariable);
@@ -34,32 +40,22 @@ sealed class Updater
                 : new UpdateManager(custom.Trim());
             if (m.IsInstalled) manager = m;
         }
-        catch (Exception) { }  // not a Velopack install (a data\ copy without the marker): no updates
+        catch (Exception) { }  // not a Velopack install (a source build): no updates
     }
 
-    public bool CanCheck => !paths.DevTree && (manager != null || paths.Portable);
+    public bool CanCheck => manager != null || portable;
     public bool Installed => manager != null;
 
     public static string AppVersion => typeof(Updater).Assembly.GetName().Version?.ToString(3) ?? "?";
     public string CurrentVersion => manager?.CurrentVersion?.ToString() ?? AppVersion;
 
-    public bool CheckAtStart => new GameConfig(paths.ConfigPath).Get("launcher", "check_updates") != "false";
+    public bool CheckAtStart => settings.Get("check_updates") != "false";
 
-    public void SetCheckAtStart(bool on)
-    {
-        var c = new GameConfig(paths.ConfigPath);
-        c.Set("launcher", "check_updates", on ? "true" : "false");
-        c.Save();
-    }
+    public void SetCheckAtStart(bool on) => settings.Set("check_updates", on ? "true" : "false");
 
-    public string? Skipped => new GameConfig(paths.ConfigPath).Get("launcher", "skip_update");
+    public string? Skipped => settings.Get("skip_update");
 
-    public void Skip(string version)
-    {
-        var c = new GameConfig(paths.ConfigPath);
-        c.SetString("launcher", "skip_update", version);
-        c.Save();
-    }
+    public void Skip(string version) => settings.Set("skip_update", version);
 
     // null: this is the newest version.
     public async Task<Found?> CheckAsync(CancellationToken cancel)
@@ -69,7 +65,7 @@ sealed class Updater
             var info = await manager.CheckForUpdatesAsync();
             return info == null ? null : new Found(info.TargetFullRelease.Version.ToString(), info, null);
         }
-        // The zip: the latest (non-pre-release) GitHub release, by its tag "v<version>".
+        // The zip and the .tar.gz: the latest (non-pre-release) GitHub release, by its tag "v<version>".
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("FrightWorks-Launcher");
         http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");

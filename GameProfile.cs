@@ -3,11 +3,14 @@ using System.Text.Json;
 
 namespace FrightWorks;
 
-// The game this launcher is built for. Every FrightWorks game builds its own copy of this launcher from its own launcher/
-// submodule, and everything that differs between the games lives in the game repo's launcher-game/game.json, embedded at
-// build time (the csproj reads it from GameRepo, like version.props): the names of the programs, folders and installer,
-// the disc it takes, where it looks for updates, its Discord status, its texture packs and which game-only pages it has.
-// docs/game-profile.md describes every field.
+// One FrightWorks game's profile: everything that differs between the games, from the game repo's
+// launcher-game/game.json (docs/game-profile.md describes every field): the names of the programs, folders and
+// installer, the disc it takes, where it looks for updates, its Discord status, its texture packs and which game-only
+// pages it has.
+// - The game's helper (helper/, built by each game repo) embeds its game's profile at build time.
+// - The FrightWorks launcher manages every game: it reads the profile the installed game ships beside its exe
+//   (data/game.json, and data/achievements.inc when it has achievements), and makes it Current while that game is
+//   selected (Use).
 sealed class GameProfile
 {
     // Pages and options only some games have. A game lists the ones it has in "features".
@@ -39,7 +42,8 @@ sealed class GameProfile
     public string[] ConfigMatch { get; init; } = Array.Empty<string>();  // text that marks a Config.toml as this game's
     public DiscordInfo? Discord { get; init; }
     public TexturePacks.Pack[] TexturePacks { get; init; } = Array.Empty<TexturePacks.Pack>();
-    public bool Achievements { get; init; }           // the build embedded an achievement catalog
+    public string? AchievementList { get; init; }     // its achievement catalog (ACHIEVEMENT(...) lines), if it has one
+    public bool Achievements => AchievementList != null;
     public IReadOnlySet<string> Features { get; init; } = new HashSet<string>();
     public required string Credits { get; init; }
 
@@ -52,23 +56,44 @@ sealed class GameProfile
     // Process names of this game's programs, now and before (no .exe).
     public string[] ProcessNames => new[] { ExePrefix + "-Launcher", ExePrefix + "-Game" }.Concat(OldLauncherExeNames).Concat(OldGameExeNames).Distinct().ToArray();
 
-    // The game this copy was built for. Tests swap it with Use.
-    public static GameProfile Current { get; private set; } = Load();
-    internal static void Use(GameProfile profile) => Current = profile;
+    // The game in use: the helper's own (embedded), or the one the launcher has selected. Tests swap it with Use.
+    static GameProfile? current;
+    public static GameProfile Current => current ??= Load();
+    internal static void Use(GameProfile profile) => current = profile;
 
     public const string ResourceName = "FrightWorks.game.json";
+    public const string AchievementsResource = "FrightWorks.achievement_catalog";
+    // What a game ships beside its exe (data/), for the launcher.
+    public const string FileName = "game.json", AchievementsFileName = "achievements.inc";
 
+    // The helper's own game; the launcher has none of its own (a test program may embed one in itself).
     static GameProfile Load()
     {
-        using var stream = typeof(GameProfile).Assembly.GetManifestResourceStream(ResourceName)
-                           ?? throw new InvalidOperationException("The launcher was built without its game.json.");
-        using var reader = new StreamReader(stream);
-        bool achievements = typeof(GameProfile).Assembly.GetManifestResourceInfo("FrightWorks.achievement_catalog") != null;
-        return Parse(reader.ReadToEnd(), achievements);
+        foreach (var assembly in new[] { typeof(GameProfile).Assembly, System.Reflection.Assembly.GetEntryAssembly() })
+        {
+            using var stream = assembly?.GetManifestResourceStream(ResourceName);
+            if (stream == null) continue;
+            string? achievements = null;
+            using (var list = assembly!.GetManifestResourceStream(AchievementsResource))
+                if (list != null) achievements = new StreamReader(list).ReadToEnd();
+            return Parse(new StreamReader(stream).ReadToEnd(), achievements);
+        }
+        throw new InvalidOperationException("No game is selected (this program was built without a game.json).");
     }
 
-    // A game.json; throws InvalidDataException naming the first field that is missing or wrong.
-    public static GameProfile Parse(string json, bool achievements = false)
+    // The profile an installed game ships in its game folder (data/), or null when it has none (a release from before
+    // the shared launcher). Throws InvalidDataException when it is there but wrong.
+    public static GameProfile? FromGameFolder(string gameFolder)
+    {
+        var file = Path.Combine(gameFolder, FileName);
+        if (!File.Exists(file)) return null;
+        var list = Path.Combine(gameFolder, AchievementsFileName);
+        return Parse(File.ReadAllText(file), File.Exists(list) ? File.ReadAllText(list) : null);
+    }
+
+    // A game.json (and its achievement list, if any); throws InvalidDataException naming the first field that is
+    // missing or wrong.
+    public static GameProfile Parse(string json, string? achievements = null)
     {
         using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
         var root = doc.RootElement;
@@ -139,7 +164,7 @@ sealed class GameProfile
             ConfigMatch = Strings(root, "configMatch"),
             Discord = discord,
             TexturePacks = packs.ToArray(),
-            Achievements = achievements,
+            AchievementList = achievements,
             Features = new HashSet<string>(features),
             Credits = Text(root, "credits"),
         };

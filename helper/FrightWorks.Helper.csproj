@@ -1,0 +1,86 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A game's helper (HelperProgram.cs): <exePrefix>(.exe), shipped on top of the game's release, no window. Built by
+       each game repo from its launcher/ submodule (tools/build-helper.* there) with that game's profile, the way the
+       per-game launcher was: the game checkout is the folder two up (this repo is its launcher/), or -p:GameRepo=<path>.
+       It supplies launcher-game/game.json (docs/game-profile.md), the release version (version.props), its achievement
+       list if it has one, and the build ID script. The FrightWorks launcher itself is ../FrightWorks.Launcher.csproj. -->
+  <PropertyGroup>
+    <GameRepo Condition="'$(GameRepo)' == ''">$(MSBuildThisFileDirectory)../..</GameRepo>
+    <GameRepo>$([System.IO.Path]::GetFullPath('$(GameRepo)'))</GameRepo>
+    <Shared>$(MSBuildThisFileDirectory)..</Shared>
+  </PropertyGroup>
+  <Import Project="$(GameRepo)/version.props" Condition="Exists('$(GameRepo)/version.props')" />
+  <!-- The few profile values MSBuild needs, read with a pattern (each of these keys appears once in game.json). -->
+  <PropertyGroup>
+    <GameProfile>$(GameRepo)/launcher-game/game.json</GameProfile>
+    <_GameJson Condition="Exists('$(GameProfile)')">$([System.IO.File]::ReadAllText('$(GameProfile)'))</_GameJson>
+    <GameExePrefix>$([System.Text.RegularExpressions.Regex]::Match($(_GameJson), '"exePrefix"\s*:\s*"([^"]*)"').Groups[1].Value)</GameExePrefix>
+    <GameTitle>$([System.Text.RegularExpressions.Regex]::Match($(_GameJson), '"title"\s*:\s*"([^"]*)"').Groups[1].Value)</GameTitle>
+    <GameAchievements>$([System.Text.RegularExpressions.Regex]::Match($(_GameJson), '"achievements"\s*:\s*"([^"]*)"').Groups[1].Value)</GameAchievements>
+    <GameIcon Condition="Exists('$(GameRepo)/launcher-game/icon.ico')">$(GameRepo)/launcher-game/icon.ico</GameIcon>
+    <GameIcon Condition="'$(GameIcon)' == ''">$(Shared)/frightworks.ico</GameIcon>
+  </PropertyGroup>
+  <PropertyGroup>
+    <!-- No console window when it starts the game from the Start menu; the game still reads the jobs' output through
+         the pipes it gives it. -->
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>$(GameExePrefix)</AssemblyName>
+    <RootNamespace>FrightWorks</RootNamespace>
+    <Product>$(GameTitle)</Product>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <DebugType>embedded</DebugType>
+    <ApplicationIcon>$(GameIcon)</ApplicationIcon>
+    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Only the files listed below: this folder sits inside the launcher's. -->
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <!-- The jobs and what they need, shared with the launcher (none of these use its window). -->
+    <Compile Include="$(Shared)/GameProfile.cs;$(Shared)/DataPaths.cs;$(Shared)/GameConfig.cs;$(Shared)/GcDisc.cs;$(Shared)/Prepare.cs;
+                      $(Shared)/InstalledRemoval.cs;$(Shared)/HdrSettings.cs;$(Shared)/WindowsHdr.cs;$(Shared)/Monitors.cs;$(Shared)/DataImport.cs;
+                      $(Shared)/PackJobs.cs;$(Shared)/TexturePacks.cs;$(Shared)/ExtrasJobs.cs;$(Shared)/Ps2Cutscenes.cs;$(Shared)/XboxTextures.cs;
+                      $(Shared)/XboxAudio.cs;$(Shared)/ModJobs.cs" LinkBase="shared" />
+    <Compile Include="$(Shared)/ModPatches/*.cs" Exclude="$(Shared)/ModPatches/ModPatchPanel.cs" LinkBase="shared/ModPatches" />
+    <EmbeddedResource Include="$(GameProfile)" LogicalName="FrightWorks.game.json" />
+    <EmbeddedResource Include="$(GameRepo)/$(GameAchievements)" LogicalName="FrightWorks.achievement_catalog" Condition="'$(GameAchievements)' != ''" />
+    <!-- The installer and updates (Velopack): it handles their steps as the installer's main program. Keep in step with
+         the launcher's and with the game's packaging scripts (vpk). -->
+    <PackageReference Include="Velopack" Version="1.2.161" />
+  </ItemGroup>
+  <Target Name="FrightWorksGameRepo" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(GameRepo)/version.props') or !Exists('$(GameProfile)')"
+           Text="No FrightWorks game checkout at $(GameRepo) (it needs version.props and launcher-game/game.json): build the helper from that repo's launcher/ submodule, or pass -p:GameRepo=&lt;its path&gt;." />
+    <Error Condition="'$(GameExePrefix)' == '' or '$(GameTitle)' == ''" Text="$(GameProfile) has no exePrefix or title." />
+    <Error Condition="'$(GameAchievements)' != '' and !Exists('$(GameRepo)/$(GameAchievements)')"
+           Text="$(GameProfile) names an achievement list that isn't there: $(GameAchievements)." />
+  </Target>
+  <!-- The build ID in InformationalVersion, from the game repo's wiicompiled/runtime/cmake/build_info.cmake (as the game's
+       own): needs the portable CMake in its toolchain/ or CMakeExe=<path>; without one the ID says so. -->
+  <PropertyGroup>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <CMakeExe Condition="'$(CMakeExe)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">$(GameRepo)/toolchain/CMake/bin/cmake.exe</CMakeExe>
+    <CMakeExe Condition="'$(CMakeExe)' == ''">$(GameRepo)/toolchain/CMake/bin/cmake</CMakeExe>
+  </PropertyGroup>
+  <Target Name="FrightWorksBuildId" BeforeTargets="GetAssemblyVersion">
+    <PropertyGroup>
+      <_BuildIdRepo>$(GameRepo.Replace('\', '/'))</_BuildIdRepo>
+      <_BuildIdFile>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'build_id.txt'))</_BuildIdFile>
+    </PropertyGroup>
+    <Exec Condition="Exists('$(CMakeExe)')" StandardOutputImportance="low"
+          Command="&quot;$(CMakeExe)&quot; &quot;-DREPO=$(_BuildIdRepo)&quot; &quot;-DOUT=$(_BuildIdFile.Replace('\', '/'))&quot; -P &quot;$(_BuildIdRepo)/wiicompiled/runtime/cmake/build_info.cmake&quot;" />
+    <ReadLinesFromFile Condition="Exists('$(CMakeExe)')" File="$(_BuildIdFile)">
+      <Output TaskParameter="Lines" PropertyName="_BuildId" />
+    </ReadLinesFromFile>
+    <PropertyGroup>
+      <InformationalVersion>$(_BuildId)</InformationalVersion>
+      <InformationalVersion Condition="'$(_BuildId)' == ''">$(Version) (unknown build: no CMake)</InformationalVersion>
+    </PropertyGroup>
+  </Target>
+</Project>

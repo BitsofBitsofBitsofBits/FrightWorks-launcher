@@ -17,7 +17,7 @@ sealed class ModPatchPanel
     string CacheDir => Path.Combine(paths.UserData, "Cache");
 
     // The generated folder isn't a mod the player can tick.
-    public static bool IsListed(string modDir) => !Path.GetFileName(modDir).Equals(PatchBuilder.OutputFolder, StringComparison.OrdinalIgnoreCase);
+    public static bool IsListed(string modDir) => PatchBuilder.IsListed(modDir);
 
     // The line under a mod, or null when there's nothing to say.
     public string? StatusText(string modDir) => last.Mods.TryGetValue(Path.GetFileName(modDir), out var s) && s.Text.Length > 0 ? s.Text : null;

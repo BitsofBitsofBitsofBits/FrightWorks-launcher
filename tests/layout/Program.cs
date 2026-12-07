@@ -946,7 +946,7 @@ static class LauncherLayoutTests
             string exe = OperatingSystem.IsWindows() ? ".exe" : "";
             Check(DataPaths.GameExe == "FrightWorks-Other-Game" + exe && other.LauncherExe == "FrightWorks-Other-Launcher" + exe &&
                   Path.GetFileName(DataPaths.InstalledDataDir) == (OperatingSystem.IsWindows() ? "FrightWorks-Other-Data" : "FrightWorks-Other") &&
-                  GcDisc.WantedId == "GOTH78" && Updater.RepoUrl == "https://github.com/FrightWorks/FrightWorks-other" &&
+                  GcDisc.WantedId == "GOTH78" && other.RepoUrl == "https://github.com/FrightWorks/FrightWorks-other" &&
                   other.ProcessNames.SequenceEqual(new[] { "FrightWorks-Other-Launcher", "FrightWorks-Other-Game", "Other Old" }),
                   "The other game's names aren't used");
             var window = new MainWindow(null, new DataPaths(fixture, game), enableServices: false);
