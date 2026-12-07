@@ -1,9 +1,10 @@
 name: Release
 
 # Builds a launcher release from a version tag (v<Version>, matching version.props) into a DRAFT release: the Windows
-# zip, Velopack's installer and feed (with a delta from the previous release), and the Linux .tar.gz. Publishing the
-# draft is a person's step on GitHub; the installed launchers and the games' "install the FrightWorks Launcher" offer
-# see a release only once it is published.
+# zip, Velopack's installer and feed (with a delta from the previous release), the Linux .tar.gz, and Velopack's Linux
+# AppImage and feed (the "linux" channel, its own file names). Publishing the draft is a person's step on GitHub; the
+# installed launchers, the AppImage and the games' "install the FrightWorks Launcher" offer see a release only once it
+# is published.
 #   git tag v2.0.0 && git push origin v2.0.0     (or run it from the Actions tab with the tag)
 
 on:
@@ -54,7 +55,7 @@ jobs:
           if-no-files-found: error
 
   linux:
-    runs-on: ubuntu-22.04  # the oldest glibc the .tar.gz runs on is the build machine's
+    runs-on: ubuntu-22.04  # the oldest glibc the .tar.gz and the AppImage run on is the build machine's
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -64,14 +65,18 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: udev's headers, for the controller library (tools/build-sdl.sh)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libudev-dev
+      - name: udev's headers, for the controller library (tools/build-sdl.sh), and squashfs-tools, for the AppImage (vpk)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libudev-dev squashfs-tools
       - name: Package
-        run: bash tools/package-launcher.sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tools/package-launcher.sh --appimage
       - uses: actions/upload-artifact@v4
         with:
           name: linux
-          path: dist/*.tar.gz
+          path: |
+            dist/*.tar.gz
+            dist/installer-linux/*
           if-no-files-found: error
 
   draft:
