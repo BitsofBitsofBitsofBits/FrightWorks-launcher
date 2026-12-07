@@ -1,74 +1,87 @@
 # FrightWorks launcher
 
-The launcher for [FrightWorks](https://github.com/FrightWorks) ports (C#, [Avalonia](https://avaloniaui.net) 12,
-Windows and Linux): the disc setup, settings, texture packs, mods, updates and, for the games that have them, PS2 and
-Xbox extras and achievements, plus the jobs the game runs it for with no window (`--prepare`, `--packs`, `--extras`,
-`--mods`).
+The FrightWorks Launcher (C#, [Avalonia](https://avaloniaui.net) 12, Windows and Linux): one launcher for every
+[FrightWorks](https://github.com/FrightWorks) game. Its **Games** menu lists them from the catalog
+([docs/catalog.md](docs/catalog.md)) and installs, updates and uninstalls them with each game's own release; for the
+selected game it has the disc setup, settings, texture packs, mods, PS2 and Xbox extras, achievements and Play.
 
-One codebase serves every FrightWorks game. Each game repo has this repo as its `launcher/` submodule, builds its own
-copy and ships it in its releases:
-[FrightWorks: Night of 100 Frights](https://github.com/FrightWorks/FrightWorks-no100f) and
-[FrightWorks: Unmasked](https://github.com/FrightWorks/FrightWorks-unmasked). It moved here from no100f's `launcher/`
-folder with its history (2026-12-06). The game repo supplies:
+| Game | Repo | In the launcher |
+| --- | --- | --- |
+| Night of 100 Frights | [FrightWorks/FrightWorks-no100f](https://github.com/FrightWorks/FrightWorks-no100f) | Available |
+| Unmasked | [FrightWorks/FrightWorks-unmasked](https://github.com/FrightWorks/FrightWorks-unmasked) | Coming soon |
+| Mystery Mayhem | FrightWorks/FrightWorks-mayhem | Planned |
 
-- its game profile, `launcher-game/game.json`: names, disc, folders, update repo, Discord, texture packs and which
-  game-only pages it has ([docs/game-profile.md](docs/game-profile.md)),
-- the release version (`version.props`) and the build ID (`wiicompiled/runtime/cmake/build_info.cmake`),
-- its achievement list, if it has one (named in `game.json`),
-- the build scripts and packaging (in no100f: `tools/build-launcher.ps1` and `.sh`, `tools/package-scooby.ps1`,
-  `tools/package-linux.sh`).
+Every game also runs without it. A game's release ships its **helper** on top (`helper/`, built by the game repo with
+its `launcher-game/game.json`: [docs/game-profile.md](docs/game-profile.md)): a small program with no window that
+starts the game and runs its file jobs (`--prepare`, `--packs`, `--extras`, `--mods`, `--extract`), for the game
+itself, its Start menu entry and RecompLauncher. The game repos have this repo as their `launcher/` submodule for the
+helper and the shared code; the launcher itself is released from here.
 
-The launcher's tests are here, in `tests/` (moved from the game repo's `tools/` with their history, 2026-12-06).
+How it finds and manages games:
 
-Releases, issues and the rules for contributing are in the game repo: its `.agents/REPO.md`, `docs/building.md` and
-`docs/testing.md`.
+- **Windows**: the game's own installer (Velopack, `<packId>-win-Setup.exe` from its latest release), run silently; the
+  install is `%LOCALAPPDATA%\<packId>` whoever installed it, so one the player installed earlier is found as it is.
+  Updates use the game's Velopack feed, with delta packages. Uninstall runs its `Update.exe uninstall`.
+- **Linux**: the game's portable `.tar.gz`, unpacked into `$XDG_DATA_HOME/FrightWorks-Launcher/games/<id>` and
+  replaced with each new release (a full download each time; the AppImages aren't used).
+- Saves, settings, disc and mods are in each game's own data folders, so updates and removal leave them.
+- The launcher's own settings are in `Launcher.toml` (`%LOCALAPPDATA%\FrightWorks-Launcher-Data`, or
+  `$XDG_DATA_HOME/FrightWorks-Launcher`, or `LauncherData` beside a copy with `portable.txt`); the installed launcher
+  updates itself from this repo's releases.
+
+It moved here from no100f's `launcher/` folder with its history (2026-12-06).
 
 ## Building
 
-From a game checkout with this submodule in place
-(`git clone --recurse-submodules https://github.com/FrightWorks/FrightWorks-no100f.git`, or
-`git submodule update --init` in an existing one):
+With the .NET 10 SDK:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools\build-launcher.ps1   # launcher\publish\<exePrefix>-Launcher.exe
+dotnet build FrightWorks.Launcher.csproj -c Release                       # bin\Release\net10.0\FrightWorks-Launcher.exe
+powershell -ExecutionPolicy Bypass -File tools\package-launcher.ps1 -Zip -Installer   # dist\: the zip, the installer feed
 ```
 
 ```sh
-tools/build-launcher.sh                                              # launcher/publish/<exePrefix>-Launcher
+tools/package-launcher.sh                                                 # dist/FrightWorks-Launcher-<ver>-Linux-x64.tar.gz
 ```
 
-The exe is named after the game (`exePrefix` in its `game.json`): `FrightWorks-No100F-Launcher` in no100f.
+The version is in `version.props`. `tools/package-launcher.ps1 -Installer` writes `FrightWorks-Launcher-win-Setup.exe`
+and Velopack's feed (the games' helpers offer that Setup.exe by name, `helper/LauncherOffer.cs`); `-NoDownload -Feed
+<dir>` makes a local test feed, which `FRIGHTWORKS_UPDATE_SOURCE=<dir>` points the installed launcher at.
 
-A checkout of this repo on its own builds against a game checkout elsewhere with `-p:GameRepo=<its path>`.
+A game's helper is built from its own repo (no100f: `tools/build-helper.ps1` and `.sh`), or from here with
+`dotnet publish helper/FrightWorks.Helper.csproj -p:GameRepo=<the game checkout>`.
 
 ## Tests
 
-Each is a console program that needs only the .NET 10 SDK (no game, disc, screen or controller): Avalonia's headless
-platform with CPU Skia drawing, and throwaway data in the folder you give it. They build against no100f's profile, so run
-them from a no100f checkout's root:
+Each is a console program that needs only the .NET 10 SDK (no disc, screen or controller): Avalonia's headless
+platform with CPU Skia drawing, and throwaway data in the folder you give it. All but `tests/library` embed a game's
+profile (`tests/GameProfile.props`): run them from a game checkout's `launcher/` submodule, or add
+`-p:GameRepo=<a no100f checkout>`:
 
 ```powershell
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
-dotnet run --project launcher\tests\layout\LauncherLayoutTests.csproj -c Release -- autotest\launcher-layout
-dotnet run --project launcher\tests\controller\LauncherControllerTests.csproj -c Release -- autotest\launcher-controller
-dotnet run --project launcher\tests\hdr\LauncherHdrTests.csproj -c Release -- autotest\launcher-hdr
-dotnet run --project launcher\tests\removal\LauncherRemovalTests.csproj -c Release -- <scratch folder>
-dotnet run --project launcher\tests\hip-patch -c Release
+dotnet run --project tests\library\LauncherLibraryTests.csproj -c Release -- <scratch folder>
+dotnet run --project tests\layout\LauncherLayoutTests.csproj -c Release -- <scratch folder>
+dotnet run --project tests\controller\LauncherControllerTests.csproj -c Release -- <scratch folder>
+dotnet run --project tests\hdr\LauncherHdrTests.csproj -c Release -- <scratch folder>
+dotnet run --project tests\removal\LauncherRemovalTests.csproj -c Release -- <scratch folder>
+dotnet run --project tests\hip-patch -c Release
 ```
 
 | Folder | Checks |
 | --- | --- |
+| `tests/library` | The catalog (built in, saved, broken), finding installs and their profiles, the Games menu with nothing, two and switching games (made-up installs in the scratch folder). With `--velopack <vpk.exe>` (Windows) also a real install, update and uninstall of a made-up game built from `helper/`, through a local feed; it installs to `%LOCALAPPDATA%\FrightWorks-LibraryTest` with Start menu and Apps entries while it runs, and removes them |
 | `tests/layout` | Every page of the real window at several sizes, settings round trips, fault routing (its deliberate errors print to stderr when it passes), and a made-up second game's profile |
 | `tests/controller` | Pad navigation, menus, dialogs, sliders, layout matching |
 | `tests/hdr` | The HDR settings window and its values |
 | `tests/removal` | The setup step's "Remove the installed FrightWorks", with a stand-in uninstaller (the real one never runs) |
-| `tests/hip-patch` | Patch mods (`ModPatches/`), the PS2/Xbox cutscene, texture and sound copies; its disc modes and `reference.py` are in the game repo's `docs/mod-patches.md` |
+| `tests/hip-patch` | Patch mods (`ModPatches/`), the PS2/Xbox cutscene, texture and sound copies; its disc modes and `reference.py` are in no100f's `docs/mod-patches.md` |
 
 On Linux put `DOTNET_CLI_TELEMETRY_OPTOUT=1` in front of `dotnet` instead (the project has a no-telemetry rule). What
-each suite covers in detail, and which change needs which test: the game repo's `docs/testing.md` and `.agents/REPO.md`
+each suite covers in detail, and which change needs which test: no100f's `docs/testing.md` and `.agents/REPO.md`
 (Testing).
 
 ## Licence
 
-GPL-3.0, as the game repo ([LICENSE](LICENSE)). Luckiest Guy font: SIL Open Font License
-([fonts/LuckiestGuy-LICENSE.txt](fonts/LuckiestGuy-LICENSE.txt)).
+GPL-3.0 ([LICENSE](LICENSE)). Third-party components: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Luckiest Guy
+font: Apache License 2.0 ([fonts/LuckiestGuy-LICENSE.txt](fonts/LuckiestGuy-LICENSE.txt)).
