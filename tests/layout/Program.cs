@@ -832,14 +832,16 @@ static class LauncherLayoutTests
             Check(File.ReadAllText(marker).Trim() == game, "The game did not start in its own folder");
             Check(window.WindowState == WindowState.Minimized, "The launcher did not minimise when the game started");
 
-            // A clean quit brings the launcher back too (the pad can't reach a minimised one).
+            // A clean quit brings the launcher back too (the pad can't reach a minimised one), in its saved window mode
+            // (borderless fullscreen unless the player chose another).
+            var back = window.SavedWindowState();
             File.WriteAllText(release, "");
-            for (var waited = System.Diagnostics.Stopwatch.StartNew(); window.WindowState != WindowState.Normal && waited.Elapsed.TotalSeconds < 10;)
+            for (var waited = System.Diagnostics.Stopwatch.StartNew(); window.WindowState == WindowState.Minimized && waited.Elapsed.TotalSeconds < 10;)
             {
                 Thread.Sleep(25);
                 Pump();
             }
-            Check(window.WindowState == WindowState.Normal, "The launcher stayed minimised after the game quit");
+            Check(window.WindowState == back, $"The launcher came back {window.WindowState}, not {back}, after the game quit");
 
             // A game that ends with an error brings the launcher back with a message (it used to look like Play did nothing).
             File.WriteAllText(stub, "#!/bin/sh\nexit 3\n");
@@ -858,7 +860,7 @@ static class LauncherLayoutTests
             }
             Check(dialog != null, "A game that failed at start left no message");
             Check(Descendants(dialog!).OfType<TextBlock>().Any(t => t.Text?.Contains("exit code 3") == true), "The message doesn't give the exit code");
-            Check(window.WindowState == WindowState.Normal, "The launcher stayed minimised after the game failed");
+            Check(window.WindowState == back, $"The launcher came back {window.WindowState}, not {back}, after the game failed");
             dialog!.Close();
             Pump();
         }

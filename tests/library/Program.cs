@@ -71,12 +71,15 @@ static class LauncherLibraryTests
             CheckCatalog(fixture);
             CheckInstalls(fixture);
             CheckWindow(fixture, output);
+            if (OperatingSystem.IsLinux()) CheckTarball(fixture);
             if (vpk != null)
             {
                 if (!OperatingSystem.IsWindows()) throw new InvalidOperationException("--velopack is for Windows.");
                 CheckVelopack(fixture, vpk);
             }
-            Console.WriteLine($"PASS {checks} library assertions" + (vpk == null ? " (no Velopack install: --velopack <vpk.exe> adds it)." : ", with a real Velopack install, update and removal."));
+            Console.WriteLine($"PASS {checks} library assertions" +
+                              (OperatingSystem.IsLinux() ? ", with a .tar.gz install, update and removal." :
+                               vpk == null ? " (no Velopack install: --velopack <vpk.exe> adds it)." : ", with a real Velopack install, update and removal."));
             return 0;
         }
         catch (Exception e)
@@ -196,6 +199,24 @@ static class LauncherLibraryTests
         settings.SelectedGame = "gameb";
         Check(library.Startup() == ia, "A game with its own launcher was chosen at start");
         Check(settings.SelectedGame == "gameb" && File.Exists(settings.ConfigPath), "Launcher.toml didn't keep the selected game");
+
+        // The controller library: none installed, the launcher's own folder. On Windows a copy outside the game's folder
+        // (the launcher keeps it loaded, which would block that game's update and removal), refreshed when the game's changes.
+        Check(library.ControllerFolder(ia) == AppContext.BaseDirectory, "With no SDL3 in any game the controller folder isn't the launcher's");
+        var sdl = Path.Combine(ib.GameFolder, Gamepads.LibraryName);
+        File.WriteAllText(sdl, "sdl one");
+        var pads = library.ControllerFolder(ia);
+        if (OperatingSystem.IsWindows())
+        {
+            Check(pads == Path.Combine(settings.Folder, "controllers", "gameb") && File.ReadAllText(Path.Combine(pads, Gamepads.LibraryName)) == "sdl one",
+                  "The controller library isn't a copy in the launcher's folder: " + pads);
+            File.WriteAllText(sdl, "sdl two, a newer one");
+            library.ControllerFolder(ia);
+            Check(File.ReadAllText(Path.Combine(pads, Gamepads.LibraryName)) == "sdl two, a newer one", "The controller library copy wasn't refreshed");
+        }
+        else Check(pads == ib.GameFolder, "On Linux the controller library isn't the game's own: " + pads);
+        File.Delete(sdl);
+
         File.WriteAllText(Path.Combine(ia.GameFolder, GameProfile.FileName), "{ broken");
         ia.Forget();
         Check(ia.Profile == null && ia.ProfileError != null && !GameLibrary.Usable(ia), "A broken game.json counts as usable");
@@ -289,6 +310,77 @@ static class LauncherLibraryTests
         window.Close();
         Pump();
         MainWindow.Library = null;
+    }
+
+    // ----- An install, update and removal from a release's .tar.gz (Linux) -----
+    // All in the fixture: the launcher's games folder is in its data folder there.
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    static void CheckTarball(string fixture)
+    {
+        GameInstall.RootOverride = null;
+        const string prefix = "FrightWorks-TarTest";
+        var game = Entry("tartest", prefix);
+        var install = new GameInstall(game, new LauncherSettings(Path.Combine(fixture, "LauncherData-t")));
+        var feed = Path.Combine(fixture, "tar-source", game.Id);
+        Directory.CreateDirectory(feed);
+        Environment.SetEnvironmentVariable(GameInstall.SourceVariable, Path.GetDirectoryName(feed));
+        const UnixFileMode exec = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                                  UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
+        // The portable folder as the game's package script makes it: the helper on top, the game, its profile, the
+        // portable marker and an empty UserData in data/.
+        void Release(string version)
+        {
+            foreach (var old in Directory.GetFiles(feed)) File.Delete(old);
+            var stage = Path.Combine(fixture, "tar-stage-" + version);
+            var top = Path.Combine(stage, "FrightWorks");
+            Directory.CreateDirectory(Path.Combine(top, "data", "UserData", "mods"));
+            File.WriteAllText(Path.Combine(top, prefix), "#!/bin/sh\necho helper " + version + "\n");
+            File.WriteAllText(Path.Combine(top, "data", prefix + "-Game"), "#!/bin/sh\necho game\n");
+            File.SetUnixFileMode(Path.Combine(top, prefix), exec);
+            File.SetUnixFileMode(Path.Combine(top, "data", prefix + "-Game"), exec);
+            File.WriteAllText(Path.Combine(top, "data", "portable.txt"), "portable");
+            File.WriteAllText(Path.Combine(top, "data", GameProfile.FileName), Profile(game.Id, prefix, "Tar Test", "FRIGHTWORKS", "TAR TEST"));
+            using var file = File.Create(Path.Combine(feed, $"FrightWorks-{version}-Linux-x64.tar.gz"));
+            using var gz = new System.IO.Compression.GZipStream(file, System.IO.Compression.CompressionLevel.Fastest);
+            System.Formats.Tar.TarFile.CreateFromDirectory(stage, gz, includeBaseDirectory: false);
+        }
+        try
+        {
+            Release("1.0.0");
+            var release = Wait(install.Latest(CancellationToken.None));
+            Check(release?.Version == "1.0.0" && release.LocalFile != null, "The local .tar.gz release wasn't found: " + release);
+            Wait(install.Install(release!, new Progress<GameInstall.Progress>(_ => { }), CancellationToken.None));
+            install.Forget();
+            Check(install.Installed && install.Version == "1.0.0" && install.Profile?.Id == game.Id && GameLibrary.Usable(install),
+                  "After unpacking, the game isn't there with its version and profile");
+            Check(install.InstallRoot == Path.Combine(fixture, "LauncherData-t", "games", game.Id), "The game isn't in the launcher's games folder: " + install.InstallRoot);
+            Check(!File.Exists(Path.Combine(install.GameFolder, "portable.txt")) && !Directory.Exists(Path.Combine(install.GameFolder, "UserData")),
+                  "The install kept the portable marker or the empty UserData (the player's files would go into the install)");
+            Check(install.ProgramExe == Path.Combine(install.ProgramFolder, prefix) &&
+                  File.GetUnixFileMode(install.ProgramExe).HasFlag(UnixFileMode.UserExecute) &&
+                  File.GetUnixFileMode(install.GameExe).HasFlag(UnixFileMode.UserExecute), "The helper or the game lost its executable bit");
+            Check(Wait(install.CheckUpdate(CancellationToken.None)) == null, "The installed version has an update");
+            Check(!Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(install.InstallRoot)!).Any(e => e != install.InstallRoot),
+                  "Unpacking left a staging folder beside the install");
+
+            Release("1.0.1");
+            var found = Wait(install.CheckUpdate(CancellationToken.None));
+            Check(found?.Version == "1.0.1", "Version 1.0.1 wasn't found as an update: " + found?.Version);
+            Wait(install.Update(found!, new Progress<GameInstall.Progress>(_ => { }), CancellationToken.None));
+            install.Forget();
+            Check(install.Installed && install.Version == "1.0.1" && File.ReadAllText(install.ProgramExe!).Contains("helper 1.0.1"),
+                  "After the update the version is " + install.Version);
+            Check(!Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(install.InstallRoot)!).Any(e => e != install.InstallRoot),
+                  "The update left the old copy or a staging folder beside the install");
+
+            Wait(install.Uninstall(CancellationToken.None));
+            install.Forget();
+            Check(!install.Installed && !Directory.Exists(install.InstallRoot), "After uninstalling the game is still there");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(GameInstall.SourceVariable, null);
+        }
     }
 
     // ----- A real install, update and removal through Velopack (Windows) -----
