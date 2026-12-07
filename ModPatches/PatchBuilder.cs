@@ -23,6 +23,8 @@ sealed class PatchResult
 static class PatchBuilder
 {
     public const string OutputFolder = "!patched";
+    // A mod folder the player has (not the generated one).
+    public static bool IsListed(string modDir) => !Path.GetFileName(modDir).Equals(OutputFolder, StringComparison.OrdinalIgnoreCase);
     const string StampFile = "build.json";
     const int ToolVersion = 1;  // bump when a build's bytes would change: updates rebuild
     const string StagingName = "mod-build";

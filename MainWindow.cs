@@ -13,19 +13,24 @@ using static FrightWorks.Skin;
 
 namespace FrightWorks;
 
-// The launcher window: the haunted mansion (MansionScene) whose signs are the menu. Play starts the game; Settings,
-// Mods and Extras open a full-window menu laid out like the game's F10 menu (GameMenu.cs). Everything it changes goes
-// to Config.toml (DataPaths), the keys the game's F10 menu uses. No game data or character art is shipped.
-sealed class MainWindow : Window
+// The launcher window: the haunted mansion (MansionScene) whose signs are the menu. Games (MainWindow.Games.cs) lists
+// every FrightWorks game and installs, updates and removes them; the selected game's title is in the sky, and Play
+// starts it, Settings, Mods and Extras open a full-window menu laid out like the game's F10 menu (GameMenu.cs).
+// Everything those change goes to that game's Config.toml (DataPaths), the keys its F10 menu uses. No game data or
+// character art is shipped.
+// Tests make it for one game (dataPaths, no library): the Games sign then closes the window, as Exit did.
+sealed partial class MainWindow : Window
 {
-    // The game's names and pages come from its game.json (GameProfile); only the pages it has are built.
-    internal static string AppTitle => GameProfile.Current.Title;
+    // The window's title: the launcher's, or (one game, the tests) that game's.
+    internal static string AppTitle => Library != null ? LauncherTitle : GameProfile.Current.Title;
+    internal const string LauncherTitle = "FrightWorks Launcher";
     static string GameExe => DataPaths.GameExe;
     static string ProjectUrl => GameProfile.Current.RepoUrl;
     static GameProfile Game => GameProfile.Current;
 
-    internal readonly DataPaths paths;
-    readonly string root, play, userData, configPath, modsDir, discDir;
+    // The selected game's files; switched by SelectGame. Without a game (none installed yet) only Games is built.
+    internal DataPaths paths;
+    string root, play, userData, configPath, modsDir, discDir;
     readonly string? shotDir;
     readonly bool enableServices;
     // A test fixture (services off) that starts a stand-in game: only Play's own check sets it.
@@ -64,16 +69,31 @@ sealed class MainWindow : Window
     readonly List<(string Id, AchievementRow Row)> achievements = new();
     string IconCache => Path.Combine(userData, "Cache", "achievement-icons", "v2");
 
-    public MainWindow(string? shotDir = null, DataPaths? dataPaths = null, bool enableServices = true)
+    public MainWindow(string? shotDir = null, DataPaths? dataPaths = null, bool enableServices = true, GameLibrary? library = null)
     {
         this.shotDir = shotDir;
         this.enableServices = enableServices;
-        paths = dataPaths ?? DataPaths.Find();
-        (root, play, userData, configPath, modsDir, discDir) = (paths.Root, paths.Game, paths.UserData, paths.ConfigPath, paths.Mods, paths.Disc);
-        gamepads = new Gamepads(play);
+        this.library = library;
+        Library = library;
+        // The game shown first: the one picked last time, else the first installed one.
+        if (library != null && dataPaths == null && library.Startup() is { } first) UseGame(first);
+        else if (library != null && dataPaths == null)
+        {
+            // No game installed yet: only Games. The button pictures come from a game's folder when there is one.
+            paths = null!;
+            root = play = library.ControllerFolder(null);
+            userData = configPath = modsDir = discDir = "";
+        }
+        else
+        {
+            paths = dataPaths ?? DataPaths.Find();
+            (root, play, userData, configPath, modsDir, discDir) = (paths.Root, paths.Game, paths.UserData, paths.ConfigPath, paths.Mods, paths.Disc);
+            hasGame = library == null || dataPaths != null;
+        }
+        gamepads = new Gamepads(library?.ControllerFolder(current) ?? play);
         navigation = new ControllerNavigation(this, gamepads);
         startupReady = !enableServices;
-        updater = new Updater(paths);
+        updater = new Updater(library?.Settings ?? new LauncherSettings(userData));
 
         Title = AppTitle;
         Icon = App.Icon;
@@ -89,6 +109,7 @@ sealed class MainWindow : Window
         if (shotDir == null && enableServices) WindowState = SavedWindowState();
 
         scene = new MansionScene(enableServices && shotDir == null && MansionScene.AnimationsEnabled(), shotDir == null ? Environment.TickCount : 1);
+        if (hasGame) scene.TitleLines = Game.SceneTitle;
         scene.SignClicked += id => OnSign(id).Watch();
         Prompts.SetFolder(play);
         mainPrompts = new PromptBar
@@ -103,9 +124,8 @@ sealed class MainWindow : Window
         stage = new Stage(scene, mainPrompts);
         Content = stage;
 
-        AddBoard("settings", "Settings", BuildSettings);
-        AddBoard("mods", "Mods", BuildMods);
-        AddBoard("extras", "Extras", BuildExtras);
+        if (library != null) AddBoard("games", "Games", BuildGames);
+        if (hasGame) AddGameBoards();
         RefreshDisc();
 
         // The prompts show the keys once the keyboard is used (the menus mark their own keys too).
@@ -123,8 +143,8 @@ sealed class MainWindow : Window
             }
         };
         // Connected controllers: shown on Settings > Controls; an Xbox pad asks for the layout once.
-        padTimer.Tick += (_, _) => { RefreshGamepads().Watch(); if (boards["extras"].IsVisible) RefreshAchievements(); };
-        Closed += (_, _) => { padTimer.Stop(); navigation.Dispose(); gamepads.Dispose(); ffmpegCancel?.Cancel(); packCancel?.Cancel(); discord.Dispose(); };
+        padTimer.Tick += (_, _) => { RefreshGamepads().Watch(); if (boards.TryGetValue("extras", out var extras) && extras.IsVisible) RefreshAchievements(); };
+        Closed += (_, _) => { padTimer.Stop(); navigation.Dispose(); gamepads.Dispose(); ffmpegCancel?.Cancel(); packCancel?.Cancel(); gameJob?.Cancel(); discord.Dispose(); };
         Opened += (_, _) =>
         {
             if (shotDir != null) { Dispatcher.UIThread.Post(() => TakeShots(shotDir), DispatcherPriority.Background); return; }
@@ -132,8 +152,8 @@ sealed class MainWindow : Window
             UpdateControllerOwnership();
             navigation.Start();
             padTimer.Start();
-            discord.SetPaused(GameRunning());
-            discord.SetEnabled(DiscordPresence.EnabledIn(new GameConfig(configPath)));
+            discord.SetPaused(hasGame && GameRunning());
+            discord.SetEnabled(hasGame && DiscordPresence.EnabledIn(new GameConfig(configPath)));
             scene.Focus(NavigationMethod.Directional);
         };
     }
@@ -191,10 +211,12 @@ sealed class MainWindow : Window
         scene.Showcase(true);
         Shot("Lightning");
         scene.Showcase(false);
-        var shots = new List<(string, int, string)> { ("settings", 0, "Settings"), ("settings", 1, "Settings-Graphics"), ("settings", 2, "Settings-Controls"),
+        var shots = new List<(string, int, string)>();
+        if (library != null) for (int i = 0; i < boards["games"].TabCount; i++) shots.Add(("games", i, "Games-" + i));
+        if (hasGame) shots.AddRange(new (string, int, string)[] { ("settings", 0, "Settings"), ("settings", 1, "Settings-Graphics"), ("settings", 2, "Settings-Controls"),
                      ("mods", 0, "Mods"), ("extras", 0, "Extras"), ("extras", 1, "Extras-Textures"), ("extras", 2, "Extras-Game"),
-                     ("extras", 3, "Extras-Folders"), ("extras", 4, "Extras-About") };
-        if (Game.Achievements) shots.Add(("extras", 5, "Extras-Achievements"));
+                     ("extras", 3, "Extras-Folders"), ("extras", 4, "Extras-About") });
+        if (hasGame && Game.Achievements) shots.Add(("extras", 5, "Extras-Achievements"));
         foreach (var (id, tab, name) in shots)
         {
             boards[id].SelectTab(tab);
@@ -216,13 +238,16 @@ sealed class MainWindow : Window
     }
 
     // ----- Signs and boards -----
-    async Task OnSign(string id)
+    internal async Task OnSign(string id)
     {
+        // No game yet (none installed): every sign opens Games.
+        if (!hasGame && id != "exit") id = "games";
         switch (id)
         {
             case "play":
                 if (updating && updater.Installed)
-                    await Dialogs.Message(this, "The launcher is updating the game. It starts again by itself when it's done.");
+                    await Dialogs.Message(this, "The launcher is updating itself. It starts again by itself when it's done.");
+                else if (GameBusy) await Dialogs.Message(this, $"{Game.ShortTitle} is being updated. Play is back when that's done.");
                 else if (CanPlay()) await Launch();
                 else
                 {
@@ -230,8 +255,10 @@ sealed class MainWindow : Window
                     ShowBoard("extras");
                 }
                 break;
-            case "exit":
-                Close();
+            case "exit":  // the Games sign (the art's plank is still called exit); the tests' one game: closes
+                if (library == null) Close();
+                else if (boards["games"].IsVisible) CloseBoards();
+                else ShowBoard("games");
                 break;
             default:
                 if (boards.TryGetValue(id, out var b) && b.IsVisible) CloseBoards();
@@ -252,9 +279,10 @@ sealed class MainWindow : Window
     {
         RefreshDisc();
         if (id == "extras") { refreshPacks?.Invoke(); RefreshAchievements(); }  // packs added or removed by hand meanwhile
+        if (id == "games") RefreshGames();
         foreach (var (key, b) in boards) b.IsVisible = key == id;
         mainPrompts.IsVisible = false;
-        scene.ActiveSign = id;
+        scene.ActiveSign = id == "games" ? "exit" : id;
         UpdateLayout();
         boards[id].SelectFirst();
         navigation.Reset();
@@ -331,7 +359,10 @@ sealed class MainWindow : Window
 
     static WindowState ToWindowState(int index) => index switch { 1 => WindowState.Maximized, 2 => WindowState.FullScreen, _ => WindowState.Normal };
 
-    internal WindowState SavedWindowState() => ToWindowState(LauncherWindowIndex(new GameConfig(configPath).Get("launcher", "window")));
+    // Launcher.toml (the tests' one game: its Config.toml, where the launcher kept it before).
+    string LauncherConfigPath => library?.Settings.ConfigPath ?? configPath;
+
+    internal WindowState SavedWindowState() => ToWindowState(LauncherWindowIndex(new GameConfig(LauncherConfigPath).Get("launcher", "window")));
 
     // Applies a mode at once, saves it and shows it on Settings > Display.
     internal void SetLauncherWindow(string raw)
@@ -340,7 +371,8 @@ sealed class MainWindow : Window
         var state = ToWindowState(index);
         if (state == WindowState.FullScreen && WindowState != WindowState.FullScreen) beforeFullScreen = WindowState;
         WindowState = state;
-        var c = new GameConfig(configPath);
+        if (library != null) Directory.CreateDirectory(library.Settings.Folder);
+        var c = new GameConfig(LauncherConfigPath);
         c.Set("launcher", "window", LauncherWindowModes[index].raw);
         c.Save();
         if (launcherWindowRow != null && launcherWindowRow.SelectedIndex != index)
@@ -482,16 +514,12 @@ sealed class MainWindow : Window
         card = Section(display, "Startup");
         Row("Intro movies", "Whether the intro movies play when the game starts.", "skip_intro", new[] { ("Play them", "false"), ("Skip them", "true") }, "false");
 
-        card = Section(display, "Launcher");
-        launcherWindowRow = new ChoiceRow("Launcher window", "How this launcher shows: borderless fullscreen (the default), in a window, or maximized. " +
-                                                             "Changes at once, and it opens that way next time. F11 also switches fullscreen.");
-        foreach (var mode in LauncherWindowModes) launcherWindowRow.Items.Add(mode.text);
-        launcherWindowRow.SelectedIndex = LauncherWindowIndex(cfg.Get("launcher", "window"));
-        launcherWindowRow.SelectedIndexChanged += (_, _) =>
+        // The launcher's own window: here for the tests' one game, on Games > Launcher otherwise.
+        if (library == null)
         {
-            if (!showingLauncherWindow && launcherWindowRow.SelectedIndex >= 0) SetLauncherWindow(LauncherWindowModes[launcherWindowRow.SelectedIndex].raw);
-        };
-        card.Children.Add(launcherWindowRow);
+            card = Section(display, "Launcher");
+            card.Children.Add(LauncherWindowRow());
+        }
         display.Children.Add(Indent(Footnote(SavedNote)));
 
         card = Section(graphics, "Picture");
@@ -529,6 +557,20 @@ sealed class MainWindow : Window
         graphics.Children.Add(Indent(Footnote(SavedNote)));
     }
 
+    ChoiceRow LauncherWindowRow()
+    {
+        launcherWindowRow = new ChoiceRow("Launcher window", "How this launcher shows: borderless fullscreen (the default), in a window, or maximized. " +
+                                                             "Changes at once, and it opens that way next time. F11 also switches fullscreen.");
+        foreach (var mode in LauncherWindowModes) launcherWindowRow.Items.Add(mode.text);
+        launcherWindowRow.SelectedIndex = LauncherWindowIndex(new GameConfig(LauncherConfigPath).Get("launcher", "window"));
+        var row = launcherWindowRow;
+        row.SelectedIndexChanged += (_, _) =>
+        {
+            if (!showingLauncherWindow && row.SelectedIndex >= 0) SetLauncherWindow(LauncherWindowModes[row.SelectedIndex].raw);
+        };
+        return row;
+    }
+
     internal HdrWindow CreateHdrWindow() => new(configPath, hdrStatus, this);
 
     async Task OpenHdr()
@@ -538,7 +580,7 @@ sealed class MainWindow : Window
     }
 
     // Import must finish before this can create Config.toml; construction stays read-only.
-    internal Task InitializeHdrDefaults() => InitializeHdrDefaults(OperatingSystem.IsWindows(),
+    internal Task InitializeHdrDefaults() => !hasGame ? Task.CompletedTask : InitializeHdrDefaults(OperatingSystem.IsWindows(),
         () => WindowsHdr.Read(HdrSettings.TargetDisplay(new GameConfig(configPath))));
 
     // Headless fixtures supply platform state and metadata without querying a real display.
@@ -698,7 +740,7 @@ sealed class MainWindow : Window
         BuildExtrasPages(discs, textures, game, folders, about, board);
     }
 
-    // Extras > Achievements: the game's own list (game.json "achievements", embedded at build time).
+    // Extras > Achievements: the game's own list (game.json "achievements": the achievements.inc it ships beside its exe).
     void BuildAchievements(MenuScreen board)
     {
         var achievementPage = MenuScreen.NewPage();
@@ -707,9 +749,7 @@ sealed class MainWindow : Window
         achievementPage.Children.Add(Indent(Hint("Nothing unlocks while Developer tools is on, or in a save made with them on.")));
         achievementPage.Children.Add(new ActionRow("Reset local achievements", () => ResetAchievements().Watch(), "Reset",
             "Permanently remove this installation's achievement unlocks. Your saves are not changed."));
-        using (var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("FrightWorks.achievement_catalog")
-               ?? throw new InvalidOperationException("Achievement catalog is missing."))
-        using (var reader = new StreamReader(stream))
+        using (var reader = new StringReader(Game.AchievementList ?? throw new InvalidOperationException("Achievement catalog is missing.")))
         {
             string? line, group = null;
             while ((line = reader.ReadLine()) != null)
@@ -813,32 +853,18 @@ sealed class MainWindow : Window
             $"Copies the saves, settings and disc from the folder of an earlier {Game.Name} copy."));
         RefreshSaves();
 
-        // About
-        card = Section(about, "Updates");
-        updateStatus = Indent(Hint(""));
-        if (updater.CanCheck)
-        {
-            card.Children.Add(UpdateBox());
-            checkNow = new ActionRow("Check now", () => CheckForUpdates(manual: true).Watch(), "Check", "Looks for a new version now.");
-            card.Children.Add(checkNow);
-            card.Children.Add(updateStatus);
-            ShowUpdateState(null);
-        }
-        else
-        {
-            updateStatus.Text = paths.DevTree ? "A source build doesn't look for updates."
-                                              : $"This copy wasn't installed with the {Game.Name} installer, so it can't look for updates.";
-            card.Children.Add(updateStatus);
-        }
-
+        // About: the game's version (updates are on Games, with the other games').
         card = Section(about, "About");
-        var version = typeof(MainWindow).Assembly.GetName().Version;
+        var version = current?.Version ?? (library == null ? typeof(MainWindow).Assembly.GetName().Version?.ToString(3) : null);
         var name = Indent(Status());
-        name.Text = Game.Name + (version == null ? "" : " v" + version.ToString(3));
+        name.Text = Game.Name + (version == null ? "" : " v" + version);
         name.Foreground = Brush(Cream);
         card.Children.Add(name);
         card.Children.Add(Indent(Hint(Game.Credits)));
         card.Children.Add(new ActionRow("Project page", () => Launcher.LaunchUriAsync(new Uri(ProjectUrl)).Watch(), "Open", ProjectUrl));
+        if (library != null)
+            card.Children.Add(new ActionRow("Updates", () => { boards["games"].SelectTab(library.IndexOf(current)); ShowBoard("games"); }, "Open",
+                                            $"{Game.ShortTitle}'s updates are on Games, with the other FrightWorks games."));
     }
 
     void RefreshAchievements()
@@ -985,6 +1011,7 @@ sealed class MainWindow : Window
     // This checkout's or release's game is running (another copy of the game elsewhere doesn't count).
     bool GameRunning()
     {
+        if (!hasGame) return false;
         var exe = Path.GetFullPath(Path.Combine(play, GameExe));
         if (OperatingSystem.IsLinux())
         {
@@ -1008,7 +1035,7 @@ sealed class MainWindow : Window
     // ----- Updates (Updater) -----
     Control UpdateBox()
     {
-        var box = new ChoiceRow("Look for updates", "Whether the launcher looks for a new version each time it starts.");
+        var box = new ChoiceRow("Look for updates", "Whether the launcher looks for new versions of itself and your games each time it starts.");
         box.Items.Add("When the launcher starts");
         box.Items.Add("Never");
         box.SelectedIndex = updater.CheckAtStart ? 0 : 1;
@@ -1020,7 +1047,7 @@ sealed class MainWindow : Window
     {
         if (updateStatus == null) return;
         updateStatus.Text = text ?? ("You have version " + updater.CurrentVersion + (updater.Installed
-            ? ". Updates install from here and keep your saves and settings."
+            ? ". Updates install from here."
             : ", the zip: a new version is a new download (the launcher tells you when one is out)."));
     }
 
@@ -1030,7 +1057,7 @@ sealed class MainWindow : Window
     {
         if (updating) return;
         updating = true;
-        checkNow.IsEnabled = false;
+        if (checkNow != null) checkNow.IsEnabled = false;
         ShowUpdateState("Looking for a new version...");
         Updater.Found? found = null;
         string? failure = null;
@@ -1042,7 +1069,7 @@ sealed class MainWindow : Window
         }
         updating = false;
         if (!IsVisible) return;
-        checkNow.IsEnabled = true;
+        if (checkNow != null) checkNow.IsEnabled = true;
         if (failure != null && manual) await Dialogs.Message(this, failure);
         if (found == null)
         {
@@ -1050,7 +1077,7 @@ sealed class MainWindow : Window
             return;
         }
         ShowUpdateState($"Version {found.Version} is out (you have {updater.CurrentVersion}).");
-        if (!manual && (updater.Skipped == found.Version || GameRunning())) return;  // the game has the screen: Extras says it
+        if (!manual && (updater.Skipped == found.Version || GameRunning())) return;  // the game has the screen: Games says it
         while (asking) await Task.Delay(300);
         if (!IsVisible) return;
         UpdateAnswer answer;
@@ -1067,10 +1094,8 @@ sealed class MainWindow : Window
 
     async Task InstallUpdate(Updater.Found found)
     {
-        while (GameRunning())
-            if (!await Dialogs.OkCancel(this, "Close the game first, then press OK to update.")) return;
         updating = true;
-        checkNow.IsEnabled = false;
+        if (checkNow != null) checkNow.IsEnabled = false;
         void Show(string text) { if (IsVisible) { scene.SetStatus(text, false); ShowUpdateState(text); } }
         Show($"Downloading version {found.Version}...");
         try
@@ -1083,10 +1108,10 @@ sealed class MainWindow : Window
         catch (Exception e)
         {
             updating = false;
-            checkNow.IsEnabled = true;
+            if (checkNow != null) checkNow.IsEnabled = true;
             RefreshDisc();
             ShowUpdateState("The update failed: " + e.Message);
-            await Dialogs.Message(this, "The update failed: " + e.Message + "\n\nThe game is unchanged; try again with Extras > About > Check now.");
+            await Dialogs.Message(this, "The update failed: " + e.Message + "\n\nThe launcher is unchanged; try again with Games > Launcher > Check now.");
         }
     }
 
@@ -1094,12 +1119,12 @@ sealed class MainWindow : Window
 
     async Task<UpdateAnswer> AskUpdate(Updater.Found found)
     {
-        int pick = await Dialogs.Choose(this, $"A new version of {Game.Name}", $"{Game.Name} {found.Version} is out", new[]
+        int pick = await Dialogs.Choose(this, $"A new version of the {LauncherTitle}", $"{LauncherTitle} {found.Version} is out", new[]
         {
             $"You have version {updater.CurrentVersion}. " + (updater.Installed
-                ? "Updating downloads the new version and restarts the launcher; your saves, settings and mods stay."
+                ? "Updating downloads the new version and restarts the launcher; your games and their saves and settings stay."
                 : "This is the zip, which can't update itself: download the new version from its release page and unzip it over this folder."),
-            "Extras > About turns this question off.",
+            "Games > Launcher turns this question off.",
         }, (updater.Installed ? "Update now" : "Open the download page", true), ("Not now", false), ("Skip this version", false));
         return pick switch { 0 => UpdateAnswer.Update, 2 => UpdateAnswer.Skip, _ => UpdateAnswer.Later };
     }
@@ -1394,6 +1419,12 @@ sealed class MainWindow : Window
 
     void RefreshDisc()
     {
+        if (!hasGame)
+        {
+            scene.SetStatus(library?.Games.Any(g => g.Installed) == true ? "Choose a game on Games" : "No game installed yet: open Games", false);
+            return;
+        }
+        if (GameBusy) return;  // the update shows its progress
         var (ok, text) = DiscState();
         bool exe = File.Exists(Path.Combine(play, GameExe));
         scene.SetStatus(!exe ? "Game files missing: re-extract the download" : ok ? "Ready to play" : "No game disc yet: press Play to set it up", ok && exe);
@@ -1695,6 +1726,7 @@ sealed class MainWindow : Window
 
     internal async Task RefreshGamepads()
     {
+        if (padStatus == null) { UpdateControllerOwnership(); return; }  // no game: no Controls page
         if (!enableServices)
         {
             padStatus.Text = "Controller services are disabled in this test fixture.";
@@ -1722,15 +1754,26 @@ sealed class MainWindow : Window
 
     internal void CompleteStartup()
     {
-        foreach (var board in boards.Values) stage.Children.Remove(board);
-        boards.Clear();
+        if (hasGame) AddGameBoards();
+        RefreshDisc();
+        startupReady = true;
+        if (library != null && enableServices) StartLibrary().Watch();
+        else if (enableServices && updater.CanCheck && updater.CheckAtStart) CheckForUpdates(manual: false).Watch();
+    }
+
+    // Settings, Mods and Extras for the selected game, built again (the import, a game switch or an update changed what
+    // they show). Games stays.
+    void AddGameBoards()
+    {
+        foreach (var id in new[] { "settings", "mods", "extras" })
+            if (boards.Remove(id, out var old)) stage.Children.Remove(old);
         padRows.Clear();
+        if (packBar.Parent is Panel holder) holder.Children.Remove(packBar);
+        patchPanel = null;
+        refreshPacks = null;
         AddBoard("settings", "Settings", BuildSettings);
         AddBoard("mods", "Mods", BuildMods);
         AddBoard("extras", "Extras", BuildExtras);
-        RefreshDisc();
-        startupReady = true;
-        if (enableServices && updater.CanCheck && updater.CheckAtStart) CheckForUpdates(manual: false).Watch();
     }
 
     void ShowLayout(GameConfig config)

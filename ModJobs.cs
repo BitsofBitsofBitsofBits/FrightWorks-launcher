@@ -58,7 +58,7 @@ static class ModJobs
         if (result.Error != null)
             output.WriteLine(Line("note The mods that change levels couldn't be applied, so the game starts without them. " + result.Error));
         if (!Directory.Exists(mods)) return;
-        foreach (var dir in Directory.GetDirectories(mods).Where(ModPatchPanel.IsListed).OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
+        foreach (var dir in Directory.GetDirectories(mods).Where(PatchBuilder.IsListed).OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
         {
             var name = Path.GetFileName(dir);
             output.WriteLine(Line((File.Exists(Path.Combine(dir, "disabled")) ? "mod off " : "mod on ") + name));

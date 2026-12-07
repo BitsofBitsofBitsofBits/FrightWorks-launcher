@@ -1,6 +1,11 @@
-# Build output (dotnet build / publish; tools/build-launcher.* in the game repo publishes to publish/).
+# Build output (dotnet build / publish; tools/package-launcher.* publish to publish/ and package into dist/, and a
+# game repo's helper build publishes helper/ to helper/publish/).
 /bin/
 /obj/
 /publish/
+/dist/
+/helper/bin/
+/helper/obj/
+/helper/publish/
 /tests/*/bin/
 /tests/*/obj/

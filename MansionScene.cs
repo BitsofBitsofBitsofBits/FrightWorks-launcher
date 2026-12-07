@@ -621,12 +621,25 @@ sealed class MansionScene : Control
     // smaller when the roofline comes down past the block.
     const double TitleX = 18, TitleY = 12, TitleMax = 40;
     static readonly Color TitleLilac = Color.Parse("#C9B8FF"), TitleLime = Color.Parse("#D8F25A"), TitleInk = Color.Parse("#1A0F2A");
-    static string[] TitleLines => GameProfile.Current.SceneTitle;
+    // The selected game's (its profile's or the catalog's sceneTitle); the launcher's own name before a game is chosen.
+    string[] titleLines = { "FRIGHTWORKS", "LAUNCHER" };
+    public string[] TitleLines
+    {
+        get => titleLines;
+        set
+        {
+            if (value.Length < 2 || value.SequenceEqual(titleLines)) return;
+            titleLines = value;
+            if (house == null) return;  // not placed yet: Place builds it
+            BuildTitle();
+            InvalidateVisual();
+        }
+    }
     static double TitleSize(int line, double em) => line == 0 ? em * 0.6 : em;
     static double TitleTop(int line, double em) => line == 0 ? 0 : em * 0.7 + (line - 1) * em * 1.05;
-    static double TitleHeight(double em) => em * (0.7 + (TitleLines.Length - 2) * 1.05 + 1.15);
+    double TitleHeight(double em) => em * (0.7 + (TitleLines.Length - 2) * 1.05 + 1.15);
     static double TitleOutline(double em) => Math.Max(2, em * 0.1);  // half of it shows: about 2 px at full size
-    static double TitleWidth(double em) =>
+    double TitleWidth(double em) =>
         Enumerable.Range(0, TitleLines.Length).Max(i => Skin.TextWidth(TitleLines[i], TitleSize(i, em))) + TitleOutline(em) + 8;
 
     void BuildTitle()
@@ -672,7 +685,7 @@ sealed class MansionScene : Control
     // ----- Signs -----
     static readonly Dictionary<string, string> SignText = new()
     {
-        ["play"] = "Play", ["settings"] = "Settings", ["mods"] = "Mods", ["extras"] = "Extras", ["exit"] = "Exit",
+        ["play"] = "Play", ["settings"] = "Settings", ["mods"] = "Mods", ["extras"] = "Extras", ["exit"] = "Games",
     };
 
     Point[] SignPoints(Sign sg, double grow)
