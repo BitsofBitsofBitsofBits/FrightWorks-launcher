@@ -71,13 +71,20 @@ if ($Zip) {
     $zipPath = "$dist\FrightWorks-Launcher-$Version-Windows-x64.zip"
     Remove-Item -LiteralPath $zipPath -ErrorAction SilentlyContinue
     $archive = [IO.Compression.ZipFile]::Open($zipPath, 'Create')
-    try {
-        $base = Split-Path $clean
-        foreach ($f in Get-ChildItem -LiteralPath $clean -Recurse -File) {
-            $name = $f.FullName.Substring($base.Length + 1).Replace('\', '/')
-            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $f.FullName, $name, 'Optimal') | Out-Null
+    # Entry names are put together from each item's own name, never cut out of a full path: $env:TEMP can be a short
+    # path (C:\Users\RUNNER~1 on GitHub's runners) while the files come back under the long one, which cut the names
+    # three characters early in 2.0.0 and 2.1.0 (ip/FrightWorks-Launcher/...).
+    function Add-ZipFolder([string]$folder, [string]$prefix) {
+        foreach ($item in Get-ChildItem -LiteralPath $folder | Sort-Object Name) {
+            if ($item.PSIsContainer) { Add-ZipFolder $item.FullName "$prefix$($item.Name)/" }
+            else { [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $item.FullName, "$prefix$($item.Name)", 'Optimal') | Out-Null }
         }
-    } finally { $archive.Dispose() }
+    }
+    try { Add-ZipFolder $clean 'FrightWorks-Launcher/' } finally { $archive.Dispose() }
+    $archive = [IO.Compression.ZipFile]::OpenRead($zipPath)
+    try { $outside = @($archive.Entries | Where-Object { -not $_.FullName.StartsWith('FrightWorks-Launcher/') } | ForEach-Object FullName) }
+    finally { $archive.Dispose() }
+    if ($outside) { throw "The zip has entries outside its FrightWorks-Launcher folder: $($outside -join ', ')" }
     Remove-Item -Recurse -Force (Split-Path $clean)
     Write-Host "DONE: $zipPath"
 }
