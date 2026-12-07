@@ -13,12 +13,11 @@ using static FrightWorks.Skin;
 
 namespace FrightWorks;
 
-// The launcher window: the haunted mansion (MansionScene) whose signs are the menu. Games (MainWindow.Games.cs) lists
-// every FrightWorks game and installs, updates and removes them; the selected game's title is in the sky, and Play
-// starts it, Settings, Mods and Extras open a full-window menu laid out like the game's F10 menu (GameMenu.cs).
-// Everything those change goes to that game's Config.toml (DataPaths), the keys its F10 menu uses. No game data or
-// character art is shipped.
-// Tests make it for one game (dataPaths, no library): the Games sign then closes the window, as Exit did.
+// The launcher window: the home screen (HomeScreen) lists every FrightWorks game down its left side and shows the chosen
+// one on the right, where it is installed, updated, removed and played (MainWindow.Games.cs). A game's Settings, Mods
+// and Extras open a full-window menu laid out like the game's F10 menu (GameMenu.cs). Everything those change goes to
+// that game's Config.toml (DataPaths), the keys its F10 menu uses. No game data or character art is shipped.
+// Tests make it for one game (dataPaths, no library): the home screen then has that game alone.
 sealed partial class MainWindow : Window
 {
     // The window's title: the launcher's, or (one game, the tests) that game's.
@@ -28,7 +27,7 @@ sealed partial class MainWindow : Window
     static string ProjectUrl => GameProfile.Current.RepoUrl;
     static GameProfile Game => GameProfile.Current;
 
-    // The selected game's files; switched by SelectGame. Without a game (none installed yet) only Games is built.
+    // The selected game's files; switched by SelectGame. Without a game (none installed yet) only the launcher's own menu is built.
     internal DataPaths paths;
     string root, play, userData, configPath, modsDir, discDir;
     readonly string? shotDir;
@@ -36,10 +35,9 @@ sealed partial class MainWindow : Window
     // A test fixture (services off) that starts a stand-in game: only Play's own check sets it.
     internal bool launchInFixture;
     internal bool GameOwnsControllers { get; private set; }
-    internal readonly MansionScene scene;
+    internal readonly HomeScreen home;
     internal readonly Dictionary<string, MenuScreen> boards = new();
-    readonly Stage stage;
-    readonly PromptBar mainPrompts;  // the main screen's button prompts (hidden under an open menu)
+    readonly Panel stage;  // the home screen, with the open menu over it
     TextBlock discStatus = null!, dumpHelp = null!;
     ActionRow chooseDisc = null!;
     ThemedBar progress = null!, ffmpegBar = null!;
@@ -79,7 +77,7 @@ sealed partial class MainWindow : Window
         if (library != null && dataPaths == null && library.Startup() is { } first) UseGame(first);
         else if (library != null && dataPaths == null)
         {
-            // No game installed yet: only Games. The button pictures come from a game's folder when there is one.
+            // No game installed yet. The button pictures come from a game's folder when there is one.
             paths = null!;
             root = play = library.Games.FirstOrDefault(g => g.Installed && Directory.Exists(Path.Combine(g.GameFolder, "button_icons")))?.GameFolder
                           ?? AppContext.BaseDirectory;
@@ -109,23 +107,15 @@ sealed partial class MainWindow : Window
         // The saved mode, borderless fullscreen by default; not in the tests' windows or --shots, which need their size.
         if (shotDir == null && enableServices) WindowState = SavedWindowState();
 
-        scene = new MansionScene(enableServices && shotDir == null && MansionScene.AnimationsEnabled(), shotDir == null ? Environment.TickCount : 1);
-        if (hasGame) scene.TitleLines = Game.SceneTitle;
-        scene.SignClicked += id => OnSign(id).Watch();
         Prompts.SetFolder(play);
-        mainPrompts = new PromptBar
-        {
-            Centred = true,
-            Items = new[]
-            {
-                new PromptBar.Item(new[] { Prompts.Button.Move }, "Move", null),
-                new PromptBar.Item(new[] { Prompts.Button.Confirm }, "Select", () => scene.Navigate(LauncherButtons.Confirm)),
-            },
-        };
-        stage = new Stage(scene, mainPrompts);
+        home = new HomeScreen(BuildId);
+        home.ShownChanged += id => { shown = id; RefreshHome(); };
+        shown = current?.Game.Id ?? "";
+        stage = new Panel();
+        stage.Children.Add(home);
         Content = stage;
 
-        if (library != null) AddBoard("games", "Games", BuildGames);
+        if (library != null) AddBoard("launcher", "Launcher", BuildLauncher);
         if (hasGame) AddGameBoards();
         RefreshDisc();
 
@@ -149,52 +139,20 @@ sealed partial class MainWindow : Window
         Opened += (_, _) =>
         {
             if (shotDir != null) { Dispatcher.UIThread.Post(() => TakeShots(shotDir), DispatcherPriority.Background); return; }
+            home.FocusSelected();
             if (!enableServices) return;
             UpdateControllerOwnership();
             navigation.Start();
             padTimer.Start();
             discord.SetPaused(hasGame && GameRunning());
             discord.SetEnabled(hasGame && DiscordPresence.EnabledIn(new GameConfig(configPath)));
-            scene.Focus(NavigationMethod.Directional);
         };
     }
 
-    // The scene fills the window, with the main screen's button prompts at the bottom in the middle; an open menu covers
-    // the whole window.
-    sealed class Stage : Panel
-    {
-        readonly MansionScene scene;
-        readonly PromptBar prompts;
-
-        public Stage(MansionScene scene, PromptBar prompts)
-        {
-            this.scene = scene;
-            this.prompts = prompts;
-            Children.Add(scene);
-            Children.Add(prompts);
-        }
-
-        protected override Size MeasureOverride(Size availableSize)
-        {
-            foreach (var child in Children) child.Measure(availableSize);
-            return availableSize;
-        }
-
-        protected override Size ArrangeOverride(Size finalSize)
-        {
-            foreach (var child in Children)
-            {
-                if (child == prompts)
-                {
-                    // On the line of the build ID and status pills (MansionScene draws those 30 px from the bottom).
-                    double w = Math.Min(prompts.DesiredSize.Width, finalSize.Width);
-                    child.Arrange(new Rect(Math.Round((finalSize.Width - w) / 2), finalSize.Height - 34, w, prompts.DesiredSize.Height));
-                }
-                else child.Arrange(new Rect(finalSize));
-            }
-            return finalSize;
-        }
-    }
+    // The build ID (the prompt bars' right end): the version alone for a release, else with the branch and commit.
+    internal static readonly string BuildId = typeof(MainWindow).Assembly
+        .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+        .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? "";
 
     // The open menu, if any.
     internal MenuScreen? OpenMenu => boards.Values.FirstOrDefault(b => b.IsVisible);
@@ -202,18 +160,20 @@ sealed partial class MainWindow : Window
     // The connected controller's family, for the button prompts (the first one when there are several).
     internal Gamepads.Kind? PadKind => gamepads.Connected.FirstOrDefault()?.Kind;
 
-    // Headless visual check (--shots <dir>): the main screen, a lightning flash and every board, then exit.
+    // Visual check (--shots <dir>): the home screen for every game and the launcher, then every menu, then exit.
     void TakeShots(string dir)
     {
         Directory.CreateDirectory(dir);
         void Shot(string name) => SaveShot(Path.Combine(dir, name + ".png"));
-        scene.Showcase(false);
         Shot("Main");
-        scene.Showcase(true);
-        Shot("Lightning");
-        scene.Showcase(false);
+        foreach (var entry in home.Rail.ToList())
+        {
+            home.Select(entry);
+            Shot("Home-" + entry.Id[HomeScreen.GamePrefix.Length..]);
+        }
+        if (home.Primary is { } first) home.Select(first);
         var shots = new List<(string, int, string)>();
-        if (library != null) for (int i = 0; i < boards["games"].TabCount; i++) shots.Add(("games", i, "Games-" + i));
+        if (library != null) shots.Add(("launcher", 0, "Launcher"));
         if (hasGame) shots.AddRange(new (string, int, string)[] { ("settings", 0, "Settings"), ("settings", 1, "Settings-Graphics"), ("settings", 2, "Settings-Controls"),
                      ("mods", 0, "Mods"), ("extras", 0, "Extras"), ("extras", 1, "Extras-Textures"), ("extras", 2, "Extras-Game"),
                      ("extras", 3, "Extras-Folders"), ("extras", 4, "Extras-About") });
@@ -238,33 +198,20 @@ sealed partial class MainWindow : Window
         bitmap.Save(file, PngBitmapEncoderOptions.Default);
     }
 
-    // ----- Signs and boards -----
-    internal async Task OnSign(string id)
+    // ----- The home screen's actions and the menus -----
+    // Play for the launcher's game, or one of its menus by id.
+    internal async Task Run(string id)
     {
-        // No game yet (none installed): every sign opens Games.
-        if (!hasGame && id != "exit") id = "games";
-        switch (id)
+        if (id != "play") { if (boards.ContainsKey(id)) ShowBoard(id); return; }
+        if (!hasGame) return;
+        if (updating && updater.Installed)
+            await Dialogs.Message(this, "The launcher is updating itself. It starts again by itself when it's done.");
+        else if (GameBusy) await Dialogs.Message(this, $"{Game.ShortTitle} is being updated. Play is back when that's done.");
+        else if (CanPlay()) await Launch();
+        else
         {
-            case "play":
-                if (updating && updater.Installed)
-                    await Dialogs.Message(this, "The launcher is updating itself. It starts again by itself when it's done.");
-                else if (GameBusy) await Dialogs.Message(this, $"{Game.ShortTitle} is being updated. Play is back when that's done.");
-                else if (CanPlay()) await Launch();
-                else
-                {
-                    boards["extras"].SelectTab(0);  // the disc
-                    ShowBoard("extras");
-                }
-                break;
-            case "exit":  // the Games sign (the art's plank is still called exit); the tests' one game: closes
-                if (library == null) Close();
-                else if (boards["games"].IsVisible) CloseBoards();
-                else ShowBoard("games");
-                break;
-            default:
-                if (boards.TryGetValue(id, out var b) && b.IsVisible) CloseBoards();
-                else ShowBoard(id);
-                break;
+            boards["extras"].SelectTab(0);  // the disc
+            ShowBoard("extras");
         }
     }
 
@@ -280,10 +227,7 @@ sealed partial class MainWindow : Window
     {
         RefreshDisc();
         if (id == "extras") { refreshPacks?.Invoke(); RefreshAchievements(); }  // packs added or removed by hand meanwhile
-        if (id == "games") RefreshGames();
         foreach (var (key, b) in boards) b.IsVisible = key == id;
-        mainPrompts.IsVisible = false;
-        scene.ActiveSign = id == "games" ? "exit" : id;
         UpdateLayout();
         boards[id].SelectFirst();
         navigation.Reset();
@@ -292,9 +236,7 @@ sealed partial class MainWindow : Window
     internal void CloseBoards()
     {
         foreach (var b in boards.Values) b.IsVisible = false;
-        mainPrompts.IsVisible = true;
-        scene.ActiveSign = null;
-        scene.Focus(NavigationMethod.Directional);
+        home.FocusSelected();
         navigation.Reset();
     }
 
@@ -515,7 +457,7 @@ sealed partial class MainWindow : Window
         card = Section(display, "Startup");
         Row("Intro movies", "Whether the intro movies play when the game starts.", "skip_intro", new[] { ("Play them", "false"), ("Skip them", "true") }, "false");
 
-        // The launcher's own window: here for the tests' one game, on Games > Launcher otherwise.
+        // The launcher's own window: here for the tests' one game, on Launcher > Settings otherwise.
         if (library == null)
         {
             card = Section(display, "Launcher");
@@ -854,7 +796,7 @@ sealed partial class MainWindow : Window
             $"Copies the saves, settings and disc from the folder of an earlier {Game.Name} copy."));
         RefreshSaves();
 
-        // About: the game's version (updates are on Games, with the other games').
+        // About: the game's version (updates are on the home screen, as every game's).
         card = Section(about, "About");
         var version = current?.Version ?? (library == null ? typeof(MainWindow).Assembly.GetName().Version?.ToString(3) : null);
         var name = Indent(Status());
@@ -864,8 +806,8 @@ sealed partial class MainWindow : Window
         card.Children.Add(Indent(Hint(Game.Credits)));
         card.Children.Add(new ActionRow("Project page", () => Launcher.LaunchUriAsync(new Uri(ProjectUrl)).Watch(), "Open", ProjectUrl));
         if (library != null)
-            card.Children.Add(new ActionRow("Updates", () => { boards["games"].SelectTab(library.IndexOf(current)); ShowBoard("games"); }, "Open",
-                                            $"{Game.ShortTitle}'s updates are on Games, with the other FrightWorks games."));
+            card.Children.Add(new ActionRow("Updates", CloseBoards, "Back",
+                                            $"{Game.ShortTitle}'s updates are on the main screen, on its Updates tile."));
     }
 
     void RefreshAchievements()
@@ -1050,6 +992,7 @@ sealed partial class MainWindow : Window
         updateStatus.Text = text ?? ("You have version " + updater.CurrentVersion + (updater.Installed
             ? ". Updates install from here."
             : ", the zip: a new version is a new download (the launcher tells you when one is out)."));
+        RefreshHome();
     }
 
     // At start (manual = false: quiet when there's nothing new, the check fails or the player skipped that version) or
@@ -1078,7 +1021,7 @@ sealed partial class MainWindow : Window
             return;
         }
         ShowUpdateState($"Version {found.Version} is out (you have {updater.CurrentVersion}).");
-        if (!manual && (updater.Skipped == found.Version || GameRunning())) return;  // the game has the screen: Games says it
+        if (!manual && (updater.Skipped == found.Version || GameRunning())) return;  // the game has the screen: the home screen says it
         while (asking) await Task.Delay(300);
         if (!IsVisible) return;
         UpdateAnswer answer;
@@ -1097,7 +1040,7 @@ sealed partial class MainWindow : Window
     {
         updating = true;
         if (checkNow != null) checkNow.IsEnabled = false;
-        void Show(string text) { if (IsVisible) { scene.SetStatus(text, false); ShowUpdateState(text); } }
+        void Show(string text) { if (IsVisible) ShowUpdateState(text); }
         Show($"Downloading version {found.Version}...");
         try
         {
@@ -1112,7 +1055,7 @@ sealed partial class MainWindow : Window
             if (checkNow != null) checkNow.IsEnabled = true;
             RefreshDisc();
             ShowUpdateState("The update failed: " + e.Message);
-            await Dialogs.Message(this, "The update failed: " + e.Message + "\n\nThe launcher is unchanged; try again with Games > Launcher > Check now.");
+            await Dialogs.Message(this, "The update failed: " + e.Message + "\n\nThe launcher is unchanged; try again with Launcher > Check for updates.");
         }
     }
 
@@ -1125,7 +1068,7 @@ sealed partial class MainWindow : Window
             $"You have version {updater.CurrentVersion}. " + (updater.Installed
                 ? "Updating downloads the new version and restarts the launcher; your games and their saves and settings stay."
                 : "This is the zip, which can't update itself: download the new version from its release page and unzip it over this folder."),
-            "Games > Launcher turns this question off.",
+            "Launcher > Settings turns this question off.",
         }, (updater.Installed ? "Update now" : "Open the download page", true), ("Not now", false), ("Skip this version", false));
         return pick switch { 0 => UpdateAnswer.Update, 2 => UpdateAnswer.Skip, _ => UpdateAnswer.Later };
     }
@@ -1422,13 +1365,13 @@ sealed partial class MainWindow : Window
     {
         if (!hasGame)
         {
-            scene.SetStatus(library?.Games.Any(g => g.Installed) == true ? "Choose a game on Games" : "No game installed yet: open Games", false);
+            SetStatus("", false);
             return;
         }
         if (GameBusy) return;  // the update shows its progress
         var (ok, text) = DiscState();
         bool exe = File.Exists(Path.Combine(play, GameExe));
-        scene.SetStatus(!exe ? "Game files missing: re-extract the download" : ok ? "Ready to play" : "No game disc yet: press Play to set it up", ok && exe);
+        SetStatus(!exe ? "Game files missing: re-extract the download" : ok ? "Ready to play" : "No game disc yet: press Play to set it up", ok && exe);
         if (discStatus == null) return;
         discStatus.Text = text;
         discStatus.Foreground = Brush(ok ? Good : Warn);
@@ -1587,7 +1530,7 @@ sealed partial class MainWindow : Window
         }
         if (game == null) { UpdateControllerOwnership(); return; }
         // The status says so too: some window managers (tiling ones) don't minimise, and the launcher stays in view.
-        scene.SetStatus("The game is running", true);
+        SetStatus("The game is running", true);
         discord.SetPaused(true);  // the game shows its own Discord status
         Follow(game);
         WindowState = WindowState.Minimized;
@@ -1763,7 +1706,7 @@ sealed partial class MainWindow : Window
     }
 
     // Settings, Mods and Extras for the selected game, built again (the import, a game switch or an update changed what
-    // they show). Games stays.
+    // they show). The launcher's own menu stays.
     void AddGameBoards()
     {
         foreach (var id in new[] { "settings", "mods", "extras" })

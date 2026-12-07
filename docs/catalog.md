@@ -1,6 +1,6 @@
 # Game catalog (`games/catalog.json`)
 
-The games the launcher's **Games** menu shows, and what it needs before a game is installed: where its releases are,
+The games the launcher's main screen lists, and what it needs before a game is installed: where its releases are,
 what its installer and install folder are called, and what to say about it. Once a game is installed, its own profile
 (`data/game.json` in the install, [game-profile.md](game-profile.md)) takes over for everything else.
 
@@ -12,20 +12,20 @@ downloads releases from the `repo` named there.
 
 ## Fields
 
-`{ "games": [ ... ] }`, in the order the Games tabs show them. Each game:
+`{ "games": [ ... ] }`, in the order the main screen lists them. Each game:
 
 | Field | Required | What it is |
 |---|---|---|
-| `id` | yes | Short id (`no100f`): the selected game in `Launcher.toml`, the Linux install folder `games/<id>`. Unique. |
-| `title` | yes | Full name ("FrightWorks: Night of 100 Frights"): the Games tab's heading. |
-| `shortTitle` | yes | The tab's name. |
-| `sceneTitle` | yes | The game's title lines, kept in step with its profile's `sceneTitle` (the sky shows the installed game's, from its profile). |
+| `id` | yes | Short id (`no100f`): the selected game in `Launcher.toml`, the Linux install folder `games/<id>`, the game's small picture in the list (`art/games/<id>.png` in this repo, 128 px, built into the launcher; a game without one shows its initial). Unique. |
+| `title` | yes | Full name ("FrightWorks: Night of 100 Frights"): used in questions and messages. |
+| `shortTitle` | yes | The game's name in the list. |
+| `sceneTitle` | yes | The game's title lines, kept in step with its profile's `sceneTitle` (the first line is the brand, the rest is the name over the game's pane on the home screen). |
 | `status` | yes | `available` (Install offered once a release has a download for this system), `comingSoon` (Install offered only once a release exists; until then "Not out yet"), `planned` (never offered). |
 | `repo` | yes | `owner/name` on GitHub: the latest release is looked up there (`releases/latest`). |
-| `page` | no | The game's web page (Games' Project page row uses it, else the repo). |
+| `page` | no | The game's web page (the Project page tile opens it, else the repo). |
 | `packId` | yes | The game's Velopack package id: the installer asset `<packId>-win-Setup.exe`, the install folder `%LOCALAPPDATA%\<packId>`. Must match the game's `installer.packId`. |
 | `exePrefix` | yes | The game's exe names: the helper `<exePrefix>(.exe)` (or `<exePrefix>-Launcher` in an older release), the game `data/<exePrefix>-Game`. No spaces. Must match the game's `exePrefix`. |
-| `about` | yes | One or two sentences under the heading. |
+| `about` | yes | One or two sentences under the game's tiles. |
 
 ## What a release needs
 

@@ -12,7 +12,8 @@ sealed class Gamepads : IDisposable
     public sealed record Pad(string Name, Kind Kind);
 
     public static string LibraryName => OperatingSystem.IsWindows() ? "SDL3.dll" : "libSDL3.so.0";
-    readonly string sdlPath;
+    string sdlPath;
+    volatile bool loaded;
     readonly object gate = new();
     IReadOnlyList<Pad> pads = Array.Empty<Pad>();
     IReadOnlyList<ControllerSample> samples = Array.Empty<ControllerSample>();
@@ -20,6 +21,18 @@ sealed class Gamepads : IDisposable
     volatile bool stop;
 
     public Gamepads(string gameFolder) => sdlPath = Path.Combine(gameFolder, LibraryName);
+
+    // Another folder to load SDL3 from (the launcher's first game has just been installed, and it brings one). Only while
+    // none is loaded: a loaded library stays for as long as the launcher runs.
+    public void Use(string folder)
+    {
+        var path = Path.Combine(folder, LibraryName);
+        if (loaded || path == sdlPath || thread is { IsAlive: true }) return;
+        thread = null;
+        sdlPath = path;
+        Available = true;
+        Error = null;
+    }
 
     // False when SDL3 is missing or failed to start (no detection; the launcher works without it).
     public bool Available { get; private set; } = true;
@@ -61,9 +74,10 @@ sealed class Gamepads : IDisposable
         IntPtr lib = IntPtr.Zero;
         try
         {
-            bool loaded = File.Exists(sdlPath) ? NativeLibrary.TryLoad(sdlPath, out lib)
+            bool found = File.Exists(sdlPath) ? NativeLibrary.TryLoad(sdlPath, out lib)
                         : !OperatingSystem.IsWindows() && NativeLibrary.TryLoad(LibraryName, out lib);
-            if (!loaded) throw new InvalidOperationException($"{LibraryName} is missing or could not be loaded.");
+            if (!found) throw new InvalidOperationException($"{LibraryName} is missing or could not be loaded.");
+            loaded = true;
             var api = new Api(lib);
             if (!SetHint(api, "SDL_JOYSTICK_HIDAPI", "0") || !SetHint(api, "SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1"))
                 throw new InvalidOperationException("SDL could not configure read-only launcher controller input.");

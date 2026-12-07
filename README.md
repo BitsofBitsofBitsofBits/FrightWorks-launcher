@@ -1,9 +1,10 @@
 # FrightWorks launcher
 
 The FrightWorks Launcher (C#, [Avalonia](https://avaloniaui.net) 12, Windows and Linux): one launcher for every
-[FrightWorks](https://github.com/FrightWorks) game. Its **Games** menu lists them from the catalog
-([docs/catalog.md](docs/catalog.md)) and installs, updates and uninstalls them with each game's own release; for the
-selected game it has the disc setup, settings, texture packs, mods, PS2 and Xbox extras, achievements and Play.
+[FrightWorks](https://github.com/FrightWorks) game. Its main screen lists them down the left from the catalog
+([docs/catalog.md](docs/catalog.md)) and shows the chosen one on the right: Play, its settings, mods and extras (the
+disc setup, texture packs, PS2 and Xbox extras, achievements), and install, update and uninstall with the game's own
+release. The whole launcher works with a controller, the keyboard or the mouse.
 
 | Game | Repo | In the launcher |
 | --- | --- | --- |
@@ -25,6 +26,9 @@ How it finds and manages games:
 - **Linux**: the game's portable `.tar.gz`, unpacked into `$XDG_DATA_HOME/FrightWorks-Launcher/games/<id>` and
   replaced with each new release (a full download each time; the AppImages aren't used).
 - Saves, settings, disc and mods are in each game's own data folders, so updates and removal leave them.
+- Controllers are read with SDL3: a copy beside the launcher if there is one, else an installed game's (on Windows a
+  copy of it in the launcher's data folder, `controllers/<id>`). The button pictures are the selected game's
+  `button_icons`; without them the prompts are text.
 - The launcher's own settings are in `Launcher.toml` (`%LOCALAPPDATA%\FrightWorks-Launcher-Data`, or
   `$XDG_DATA_HOME/FrightWorks-Launcher`, or `LauncherData` beside a copy with `portable.txt`); the installed launcher
   updates itself from this repo's releases.
@@ -70,9 +74,9 @@ dotnet run --project tests\hip-patch -c Release
 
 | Folder | Checks |
 | --- | --- |
-| `tests/library` | The catalog (built in, saved, broken), finding installs and their profiles, the Games menu with nothing, two and switching games (made-up installs in the scratch folder). With `--velopack <vpk.exe>` (Windows) also a real install, update and uninstall of a made-up game built from `helper/`, through a local feed; it installs to `%LOCALAPPDATA%\FrightWorks-LibraryTest` with Start menu and Apps entries while it runs, and removes them |
+| `tests/library` | The catalog (built in, saved, broken), finding installs and their profiles, the home screen with nothing installed, two games and switching games, driven with a made-up controller, the keyboard and the mouse, at several window sizes (made-up installs in the scratch folder). With `--velopack <vpk.exe>` (Windows) also a real install, update and uninstall of a made-up game built from `helper/`, through a local feed; it installs to `%LOCALAPPDATA%\FrightWorks-LibraryTest` with Start menu and Apps entries while it runs, and removes them |
 | `tests/layout` | Every page of the real window at several sizes, settings round trips, fault routing (its deliberate errors print to stderr when it passes), and a made-up second game's profile |
-| `tests/controller` | Pad navigation, menus, dialogs, sliders, layout matching |
+| `tests/controller` | Pad navigation on the home screen (one game) and in the menus, dialogs, sliders, layout matching |
 | `tests/hdr` | The HDR settings window and its values |
 | `tests/removal` | The setup step's "Remove the installed FrightWorks", with a stand-in uninstaller (the real one never runs) |
 | `tests/hip-patch` | Patch mods (`ModPatches/`), the PS2/Xbox cutscene, texture and sound copies; its disc modes and `reference.py` are in no100f's `docs/mod-patches.md` |

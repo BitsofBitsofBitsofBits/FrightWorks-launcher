@@ -28,7 +28,7 @@ sealed class GameProfile
     public required string Name { get; init; }        // what players call the program ("FrightWorks"): dialogs, the installer
     public required string Title { get; init; }       // the window title and Discord's activity name
     public required string ShortTitle { get; init; }  // the game alone ("Night of 100 Frights")
-    public required string[] SceneTitle { get; init; } // the launcher's title in the sky: a small first line, then big ones
+    public required string[] SceneTitle { get; init; } // the launcher's title: a small first line (the brand), then the big ones of the name
     public required string ExePrefix { get; init; }   // <ExePrefix>-Launcher and <ExePrefix>-Game
     public required string Repo { get; init; }        // owner/name on GitHub: updates and the project page
     public string? Page { get; init; }                // the game's web page, if any

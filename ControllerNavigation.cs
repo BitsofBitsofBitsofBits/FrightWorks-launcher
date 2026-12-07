@@ -110,19 +110,19 @@ sealed class ControllerNavigation : IDisposable
                 if (action == LauncherButtons.Back) Reset();
                 return;
             }
-            if (action == LauncherButtons.Extra) return;  // X is a menu row's second action; dialogs and the signs have none
+            // No menu open: the home screen (HomeScreen.cs), which has its own selection too.
+            if (window == owner)
+            {
+                owner.home.Handle(action);
+                return;
+            }
+            if (action == LauncherButtons.Extra) return;  // X is a menu row's second action; dialogs have none
             if (action == LauncherButtons.Back)
             {
                 var dropdown = Targets(window).OfType<ComboBox>().FirstOrDefault(c => c.IsDropDownOpen);
                 if (dropdown != null) { dropdown.IsDropDownOpen = false; Focus(dropdown); }
-                else if (window == owner) owner.CloseBoards();
                 else window.Close();
                 Reset();
-                return;
-            }
-            if (window == owner && !owner.boards.Values.Any(b => b.IsVisible))
-            {
-                owner.scene.Navigate(action);
                 return;
             }
             var targets = Targets(window).ToList();

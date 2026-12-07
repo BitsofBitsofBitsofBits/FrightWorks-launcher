@@ -121,7 +121,7 @@ static class LauncherControllerTests
         }
         try
         {
-            Press(w, LauncherButtons.Next);
+            Press(w, LauncherButtons.Down);
             Press(w, LauncherButtons.Confirm);
             Check(w.boards["settings"].IsVisible, "Controller did not open Settings for the HDR checks.");
             var settings = w.boards["settings"];
@@ -236,23 +236,49 @@ static class LauncherControllerTests
         Finish(w.RefreshGamepads());
         var pads = (Gamepads)typeof(MainWindow).GetField("gamepads", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(w)!;
         Check(!pads.Polling && pads.Samples.Count == 0, "Service-disabled fixture started SDL.");
-        var peer = ControlAutomationPeer.CreatePeerForElement(w.scene)!;
-        Check(peer.GetAutomationControlType() == AutomationControlType.Menu, "Painted menu lacks accessible menu role.");
-        Check(peer.GetChildren()!.Count == 5 && peer.GetChildren()!.All(p => p is IInvokeProvider), "Painted signs lack accessible invoke peers.");
-        string first = w.scene.FocusedSign;
+        // The home screen for one game (no library): the game alone in the rail, Play and its three menus in the pane.
+        var screen = w.home;
+        Check(screen.Rail.Count == 1 && screen.Primary?.Id == "play" && string.Join(",", screen.Tiles.Select(t => t.Id)) == "settings,mods,extras",
+              "The one-game home screen isn't Play, Settings, Mods and Extras.");
+        var peers = screen.Rail.Concat(screen.PaneItems).Select(i => ControlAutomationPeer.CreatePeerForElement(i)).ToList();
+        Check(peers.Count == 5 && peers.All(p => p is IInvokeProvider && p.GetAutomationControlType() == AutomationControlType.Button),
+              "Home screen items lack accessible invoke peers.");
+        string first = screen.SelectedId;
+        Check(first == "play", "The home screen did not start on Play.");
         Press(w, LauncherButtons.ScrollDown);
-        Check(w.scene.FocusedSign == first, "Right-stick scrolling unexpectedly navigated the main menu.");
+        Press(w, LauncherButtons.Extra);
+        Check(screen.SelectedId == first && w.OpenMenu == null, "Right-stick scrolling or X unexpectedly did something on the home screen.");
+        Press(w, LauncherButtons.Next); Press(w, LauncherButtons.Previous);
+        Check(screen.SelectedId == first, "A bumper moved the selection with only one game.");
         // Use a fresh router's latch in the foreground test below.
         w.Close(); Pump();
         w = new MainWindow(null, paths, false); w.Show(); Pump();
         Fault.Owner = w;
-        first = w.scene.FocusedSign;
-        Feed(w, LauncherButtons.Next, active: false);
-        Check(w.scene.FocusedSign == first && !w.navigation.Used, "Background controller activated launcher.");
-        Feed(w, LauncherButtons.Next);
-        Check(w.scene.FocusedSign == first, "Foreground return did not require neutral.");
-        Press(w, LauncherButtons.Next);
-        Check(w.scene.FocusedSign != first, "Menu movement failed.");
+        screen = w.home;
+        first = screen.SelectedId;
+        Feed(w, LauncherButtons.Down, active: false);
+        Check(screen.SelectedId == first && !w.navigation.Used, "Background controller activated launcher.");
+        Feed(w, LauncherButtons.Down);
+        Check(screen.SelectedId == first, "Foreground return did not require neutral.");
+        Press(w, LauncherButtons.Down);
+        Check(screen.SelectedId == "settings" && screen.Selected!.IsFocused, "Home screen movement failed.");
+        // Around the one-game screen: along the tiles and no further, back up to Play, left to the rail and back.
+        Press(w, LauncherButtons.Right); Press(w, LauncherButtons.Right); Press(w, LauncherButtons.Right);
+        Check(screen.SelectedId == "extras", "Right did not stop on the last tile.");
+        Press(w, LauncherButtons.Down);
+        Check(screen.SelectedId == "extras", "Down below the only row of tiles moved the selection.");
+        Press(w, LauncherButtons.Up);
+        Check(screen.SelectedId == "play", "Up from a tile did not reach Play.");
+        Press(w, LauncherButtons.Left);
+        Check(screen.InRail && screen.Selected!.IsFocused, "Left from Play did not reach the rail.");
+        Press(w, LauncherButtons.Left); Press(w, LauncherButtons.Up); Press(w, LauncherButtons.Down);
+        Check(screen.InRail, "The rail's only entry lost the selection.");
+        Press(w, LauncherButtons.Confirm);
+        Check(screen.SelectedId == "play", "A on the game did not go to Play.");
+        Press(w, LauncherButtons.Back);
+        Check(screen.InRail, "B in the pane did not go back to the rail.");
+        Press(w, LauncherButtons.Right); Press(w, LauncherButtons.Down);
+        Check(screen.SelectedId == "settings", "Right then down did not reach Settings again.");
         Shot(w, "Main-focus");
         Press(w, LauncherButtons.Confirm);
         var settings = w.boards["settings"];
@@ -340,6 +366,7 @@ static class LauncherControllerTests
         // Extras has pages too: Discs, Textures, Game, Folders, About, Achievements.
         Press(w, LauncherButtons.Back);
         Check(!settings.IsVisible && w.OpenMenu == null, "Back did not close Settings.");
+        Check(screen.SelectedId == "settings" && screen.Selected!.IsFocused, "Closing Settings did not return to its tile.");
         w.ShowBoard("extras"); Pump();
         var extras = w.boards["extras"];
         Check(extras.SelectedTab == 0 && extras.Selected != null, "Extras did not open on Discs with a row selected.");
