@@ -64,7 +64,6 @@ sealed partial class MainWindow
         UseGame(game);
         library.Settings.SelectedGame = game.Game.Id;
         askedLayout = false;
-        Prompts.SetFolder(play);
         discord.SetEnabled(false);  // another game's Discord application
         discord.SetPaused(GameRunning());
         if (enableServices) discord.SetEnabled(DiscordPresence.EnabledIn(new GameConfig(configPath)));

@@ -2,10 +2,11 @@ using System.Runtime.InteropServices;
 
 namespace FrightWorks;
 
-// Connected gamepads, read with the game's own SDL3 library so the launcher sees the same controller types as the game
-// (button prompts, Xbox layout). SDL runs on its own thread (its device notifications need that thread's message
-// loop); HIDAPI is off, so the launcher never sends anything to a controller. Paused while the game runs.
-// On Linux the game has SDL built in: a libSDL3.so.0 beside the game is used if there is one, else the system's.
+// Connected gamepads, read with SDL3, the games' version, so the launcher sees the same controller types as the game
+// (button prompts, Xbox layout): the library a release has beside the launcher (tools/package-launcher.*), else an
+// installed game's (GameLibrary.ControllerFolder). SDL runs on its own thread (its device notifications need that
+// thread's message loop); HIDAPI is off, so the launcher never sends anything to a controller. Paused while the game
+// runs. On Linux the games have SDL built in: with no libSDL3.so.0 in the folder, the system's is used.
 sealed class Gamepads : IDisposable
 {
     public enum Kind { Other, Xbox, PlayStation, Switch, GameCube }
@@ -41,6 +42,7 @@ sealed class Gamepads : IDisposable
     public IReadOnlyList<Pad> Connected { get { lock (gate) return pads; } }
     public IReadOnlyList<ControllerSample> Samples { get { lock (gate) return samples; } }
     internal bool Polling => thread != null;
+    internal bool Loaded => loaded;
 
     public void Start()
     {

@@ -14,6 +14,8 @@ using FrightWorks;
 // that game's helper is built from helper/ (dotnet), packed twice with vpk into a local feed (FRIGHTWORKS_GAMES_SOURCE),
 // installed to %LOCALAPPDATA%\FrightWorks-LibraryTest (with a Start menu entry and an Apps entry while it runs) and
 // uninstalled at the end.
+// With --sdl <folder> it also starts the real controller library from that folder (a packaged launcher's: SDL3.dll or
+// libSDL3.so.0), the way the launcher does. It reads whatever controllers are connected, and sends them nothing.
 static class LauncherLibraryTests
 {
     static int checks;
@@ -71,16 +73,30 @@ static class LauncherLibraryTests
 
     static string Exe(string name) => OperatingSystem.IsWindows() ? name + ".exe" : name;
 
+    // The real SDL3 from a folder: it loads, starts and keeps reading (no controller is needed for that).
+    static void CheckSdl(string folder)
+    {
+        Check(File.Exists(Path.Combine(folder, Gamepads.LibraryName)), "No " + Gamepads.LibraryName + " in " + folder);
+        using var gamepads = new Gamepads(folder);
+        gamepads.Start();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (!gamepads.Loaded && gamepads.Available && watch.ElapsedMilliseconds < 10000) Thread.Sleep(20);
+        Thread.Sleep(500);  // past SDL_Init and a few rounds of reading
+        Check(gamepads.Loaded && gamepads.Available && gamepads.Error == null, "The controller library didn't start: " + gamepads.Error);
+        Console.WriteLine($"SDL from {folder}: {gamepads.Connected.Count} controller(s) connected");
+    }
+
     static int Main(string[] args)
     {
-        string? vpk = null;
+        string? vpk = null, sdl = null;
         var rest = new List<string>();
         for (int i = 0; i < args.Length; i++)
             if (args[i] == "--velopack" && i + 1 < args.Length) vpk = args[++i];
+            else if (args[i] == "--sdl" && i + 1 < args.Length) sdl = args[++i];
             else rest.Add(args[i]);
         if (rest.Count != 1)
         {
-            Console.Error.WriteLine("Usage: LauncherLibraryTests <scratch-output-directory> [--velopack <vpk.exe>]");
+            Console.Error.WriteLine("Usage: LauncherLibraryTests <scratch-output-directory> [--velopack <vpk.exe>] [--sdl <folder>]");
             return 2;
         }
         string output = Path.GetFullPath(rest[0]);
@@ -99,7 +115,8 @@ static class LauncherLibraryTests
                 if (!OperatingSystem.IsWindows()) throw new InvalidOperationException("--velopack is for Windows.");
                 CheckVelopack(fixture, vpk);
             }
-            Console.WriteLine($"PASS {checks} library assertions" +
+            if (sdl != null) CheckSdl(Path.GetFullPath(sdl));
+            Console.WriteLine($"PASS {checks} library assertions" + (sdl == null ? "" : ", with the real controller library") +
                               (OperatingSystem.IsLinux() ? ", with a .tar.gz install, update and removal." :
                                vpk == null ? " (no Velopack install: --velopack <vpk.exe> adds it)." : ", with a real Velopack install, update and removal."));
             return 0;
@@ -237,7 +254,16 @@ static class LauncherLibraryTests
             Check(File.ReadAllText(Path.Combine(pads, Gamepads.LibraryName)) == "sdl two, a newer one", "The controller library copy wasn't refreshed");
         }
         else Check(pads == ib.GameFolder, "On Linux the controller library isn't the game's own: " + pads);
+        // A release has its own beside the launcher: that one, whatever the games have.
+        var own = Path.Combine(AppContext.BaseDirectory, Gamepads.LibraryName);
+        bool hadOwn = File.Exists(own);
+        if (!hadOwn) File.WriteAllText(own, "the launcher's own");
+        try { Check(library.ControllerFolder(ia) == AppContext.BaseDirectory, "The controller library beside the launcher isn't the one used"); }
+        finally { if (!hadOwn) File.Delete(own); }
         File.Delete(sdl);
+        // The button prompts' pictures are built in, for the keyboard and every kind of controller.
+        var missing = Prompts.Missing();
+        Check(missing.Count == 0, "Button pictures aren't built in: " + string.Join(", ", missing));
         // A launcher that started with no controller library looks again when a game brings one (it used to stay
         // without a controller until it was started again).
         var without = Path.Combine(fixture, "no-sdl");

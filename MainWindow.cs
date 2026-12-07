@@ -107,7 +107,6 @@ sealed partial class MainWindow : Window
         // The saved mode, borderless fullscreen by default; not in the tests' windows or --shots, which need their size.
         if (shotDir == null && enableServices) WindowState = SavedWindowState();
 
-        Prompts.SetFolder(play);
         home = new HomeScreen(BuildId);
         home.ShownChanged += id => { shown = id; RefreshHome(); };
         shown = current?.Game.Id ?? "";

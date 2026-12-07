@@ -41,6 +41,8 @@
     <!-- The games' small pictures for the home screen's rail (art/games/<catalog id>.png, 128 px; launcher.png is the
          launcher's own entry). A game without one gets its initial. -->
     <EmbeddedResource Include="art\games\*.png" LogicalName="FrightWorks.game-%(Filename).png" />
+    <!-- The button prompts' pictures (art/buttons/<family>-<button>.png, 96 px; README: Controllers). -->
+    <EmbeddedResource Include="art/buttons/*.png" LogicalName="FrightWorks.button-%(Filename).png" />
     <EmbeddedResource Include="frightworks.ico" LogicalName="FrightWorks.frightworks.ico" />
     <AvaloniaResource Include="fonts\LuckiestGuy-Regular.ttf" />
   </ItemGroup>
