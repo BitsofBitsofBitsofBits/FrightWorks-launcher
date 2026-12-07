@@ -1,0 +1,71 @@
+name: Tests
+
+# The launcher's suites on Windows and Linux (README: Tests). tests/library needs no game; the others embed a game's
+# profile, so no100f's launcher-game/game.json, version.props and achievement list are checked out beside this repo.
+# tests/library also installs, updates and removes a made-up game from a .tar.gz on Linux; the real Velopack install
+# (--velopack) is left to a run by hand, as it adds Start menu and Apps entries.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: no100f's profile
+        uses: actions/checkout@v4
+        with:
+          repository: FrightWorks/FrightWorks-no100f
+          path: game
+          sparse-checkout: |
+            launcher-game
+            version.props
+            wiicompiled/runtime/include/no100f_achievement_catalog.inc
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Fonts for Skia (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libfontconfig1
+      - name: Build the launcher
+        run: dotnet build FrightWorks.Launcher.csproj -c Release -warnaserror
+      - name: Build the helper (no100f's)
+        run: dotnet build helper/FrightWorks.Helper.csproj -c Release -warnaserror "-p:GameRepo=$GITHUB_WORKSPACE/game"
+      - name: Library
+        run: dotnet run --project tests/library/LauncherLibraryTests.csproj -c Release -- "$RUNNER_TEMP/library"
+      - name: Layout
+        run: dotnet run --project tests/layout/LauncherLayoutTests.csproj -c Release "-p:GameRepo=$GITHUB_WORKSPACE/game" -- "$RUNNER_TEMP/layout"
+      - name: Controller
+        run: dotnet run --project tests/controller/LauncherControllerTests.csproj -c Release "-p:GameRepo=$GITHUB_WORKSPACE/game" -- "$RUNNER_TEMP/controller"
+      - name: HDR
+        run: dotnet run --project tests/hdr/LauncherHdrTests.csproj -c Release "-p:GameRepo=$GITHUB_WORKSPACE/game" -- "$RUNNER_TEMP/hdr"
+      - name: Removal
+        run: dotnet run --project tests/removal/LauncherRemovalTests.csproj -c Release "-p:GameRepo=$GITHUB_WORKSPACE/game" -- "$RUNNER_TEMP/removal"
+      - name: Patch mods
+        run: dotnet run --project tests/hip-patch -c Release
+      - name: Screenshots on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-output-${{ matrix.os }}
+          path: ${{ runner.temp }}/*/*.png
+          if-no-files-found: ignore

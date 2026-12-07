@@ -1,0 +1,100 @@
+name: Release
+
+# Builds a launcher release from a version tag (v<Version>, matching version.props) into a DRAFT release: the Windows
+# zip, Velopack's installer and feed (with a delta from the previous release), and the Linux .tar.gz. Publishing the
+# draft is a person's step on GitHub; the installed launchers and the games' "install the FrightWorks Launcher" offer
+# see a release only once it is published.
+#   git tag v2.0.0 && git push origin v2.0.0     (or run it from the Actions tab with the tag)
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The existing tag to build (v<Version>)
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0  # the tag, for the build ID
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Check the tag against version.props
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content -Raw version.props)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          if ("v$version" -ne $env:TAG) { throw "Tag $env:TAG doesn't match version.props ($version)" }
+      - name: Package
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: powershell -ExecutionPolicy Bypass -File tools\package-launcher.ps1 -Zip -Installer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/*.zip
+            dist/installer/*
+          if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-22.04  # the oldest glibc the .tar.gz runs on is the build machine's
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Package
+        run: bash tools/package-launcher.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  draft:
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${TAG#v}"
+          # The feed's files keep their names: Velopack and the games' helpers look for them by name. The previous
+          # release's full package (downloaded only to make the delta) stays in that release.
+          files=$(find assets -type f | while read -r f; do
+            case "$(basename "$f")" in
+              *.nupkg) case "$(basename "$f")" in *"-$version-"*) echo "$f" ;; esac ;;
+              *) echo "$f" ;;
+            esac
+          done)
+          printf '%s\n' $files
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --title "FrightWorks Launcher $version" --generate-notes $files
