@@ -33,7 +33,8 @@ How it finds and manages games:
   for every game.
 - The launcher's own settings are in `Launcher.toml` (`%LOCALAPPDATA%\FrightWorks-Launcher-Data`, or
   `$XDG_DATA_HOME/FrightWorks-Launcher`, or `LauncherData` beside a copy with `portable.txt`); the installed launcher
-  updates itself from this repo's releases.
+  (Windows) and the AppImage (Linux) update themselves from this repo's releases, while the zip and the `.tar.gz` only
+  say when a newer release is out.
 
 It moved here from no100f's `launcher/` folder with its history (2026-12-06).
 
@@ -48,6 +49,7 @@ powershell -ExecutionPolicy Bypass -File tools\package-launcher.ps1 -Zip -Instal
 
 ```sh
 tools/package-launcher.sh                                                 # dist/FrightWorks-Launcher-<ver>-Linux-x64.tar.gz
+tools/package-launcher.sh --appimage                                      # also dist/installer-linux/: the AppImage and its feed
 ```
 
 Both also put the controller library in the package: SDL's official `SDL3.dll` on Windows (downloaded and checked
@@ -57,6 +59,10 @@ and a C compiler; `libudev-dev` for hearing a controller being plugged in throug
 The version is in `version.props`. `tools/package-launcher.ps1 -Installer` writes `FrightWorks-Launcher-win-Setup.exe`
 and Velopack's feed (the games' helpers offer that Setup.exe by name, `helper/LauncherOffer.cs`); `-NoDownload -Feed
 <dir>` makes a local test feed, which `FRIGHTWORKS_UPDATE_SOURCE=<dir>` points the installed launcher at.
+`tools/package-launcher.sh --appimage` is its Linux counterpart: `FrightWorks-Launcher.AppImage` and Velopack's Linux
+feed (`releases.linux.json`, the `-linux-full` and `-linux-delta` packages), with `--no-download --feed <dir>` for a
+test feed. It also needs python3 and squashfs-tools. The AppImage keeps that one name in every release, so
+`releases/latest/download/FrightWorks-Launcher.AppImage` always gives the newest.
 
 A game's helper is built from its own repo (no100f: `tools/build-helper.ps1` and `.sh`), or from here with
 `dotnet publish helper/FrightWorks.Helper.csproj -p:GameRepo=<the game checkout>`.
