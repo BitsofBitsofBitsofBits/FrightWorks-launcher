@@ -95,6 +95,7 @@ static class LauncherControllerTests
         {
             Pure(config);
             Run(new DataPaths(fixture, game), config);
+            BrowserMouse(new DataPaths(fixture, game));
             NativePicker(new DataPaths(fixture, game));
             Hdr(new DataPaths(fixture, game), config);
             Check(errors.Count == 0, "Unexpected routed error: " + string.Join("; ", errors.Select(e => e.ToString())));
@@ -103,6 +104,60 @@ static class LauncherControllerTests
         }
         catch (Exception e) { Console.Error.WriteLine(e); return 1; }
         finally { Fault.Override = null; Directory.Delete(fixture, true); }
+    }
+
+    static void BrowserMouse(DataPaths paths)
+    {
+        var w = new MainWindow(null, paths, false);
+        w.Show(); Pump();
+        string folder = Path.Combine(paths.Root, "mouse-browser");
+        for (int i = 0; i < 35; i++) Directory.CreateDirectory(Path.Combine(folder, $"Folder-{i:00}"));
+        string image = Path.Combine(folder, "Folder-01", "disc.iso");
+        File.WriteAllText(image, "synthetic non-game bytes");
+        var picked = ControllerDialogs.Browse(w, "Mouse disc browser", folder, folder: false);
+        var dialog = w.navigation.Modal!; Pump();
+        var screen = Screen(dialog);
+        Point Blank(MenuRow row) => row.TranslatePoint(new Point(row.Bounds.Width * 0.55, row.Bounds.Height / 2), dialog)!.Value;
+        void MouseClick(MenuRow row)
+        {
+            var at = Blank(row);
+            dialog.MouseMove(at); Pump();
+            dialog.MouseDown(at, MouseButton.Left);
+            if (dialog.IsVisible) dialog.MouseUp(at, MouseButton.Left);
+            Pump();
+        }
+        try
+        {
+            var other = screen.Rows.Single(r => r.Label == "Folder-01");
+            var at = Blank(other);
+            dialog.MouseMove(at); Pump();
+            Check(screen.Selected == other, "Hovering blank row space did not select the folder.");
+            MouseClick(other);
+            Check(Entries(dialog).Single().Label == "disc.iso", "Clicking blank folder-row space did not open the folder.");
+            MouseClick(screen.Rows.Single(r => r.Label == "Up a folder"));
+            Check(Entries(dialog).Count == 35, "Clicking the Up row did not return to the parent folder.");
+
+            var first = Entries(dialog).First();
+            at = Blank(first);
+            dialog.MouseMove(at); Pump();
+            dialog.MouseWheel(at, new Vector(0, -3)); Pump();
+            Check(screen.Scroller.Offset.Y > 0, "Mouse wheel over blank row space did not scroll the file list.");
+            double offset = screen.Scroller.Offset.Y;
+            var visible = Entries(dialog).Last(r => InView(screen, r));
+            dialog.MouseMove(Blank(visible)); Pump();
+            Check(screen.Selected == visible && Math.Abs(screen.Scroller.Offset.Y - offset) < 1,
+                  "Hovering a visible folder failed to select it or jumped the scroll position.");
+            dialog.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
+            dialog.KeyReleaseQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None); Pump();
+            Check(screen.Selected != visible && InView(screen, screen.Selected!), "Keyboard navigation after mouse scrolling lost selection or visibility.");
+
+            screen.Scroller.Offset = default; Pump();
+            MouseClick(screen.Rows.Single(r => r.Label == "Folder-01"));
+            MouseClick(Entries(dialog).Single());
+            Finish(picked);
+            Check(picked.Result == image, "Clicking blank image-row space did not return the disc path.");
+        }
+        finally { if (dialog.IsVisible) dialog.Close(); w.Close(); Pump(); }
     }
 
     static void NativePicker(DataPaths paths)

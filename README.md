@@ -49,6 +49,7 @@ Disc selection always opens the themed browser, whether you use a controller, ke
 tabs and **Type a path**; **Browse with system file picker** explicitly opens the system picker for network locations
 (use a keyboard or mouse there). Cancelling it returns to the themed browser. Disc checks and extraction are
 unchanged: game files are copied into the game's data folder, so the image is not needed afterwards.
+With a mouse, click anywhere across a folder or file row to open it or select the image, and use the wheel to scroll.
 
 ## Building
 

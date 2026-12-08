@@ -318,6 +318,8 @@ abstract class MenuRow : Control
     public override void Render(DrawingContext g)
     {
         var r = new Rect(Bounds.Size);
+        // Keep the whole row hit-testable even when it has no selection or hover background.
+        g.DrawRectangle(Brushes.Transparent, null, r);
         if (selected)
         {
             g.DrawGeometry(Brush(Argb(210, 72, 45, 118)), new Pen(Brush(WithAlpha(Lime, 120)), 1), Rounded(r.Deflate(0.5), 9));
