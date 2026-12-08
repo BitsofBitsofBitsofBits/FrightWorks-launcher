@@ -1380,7 +1380,7 @@ sealed partial class MainWindow : Window
 
     async Task ChooseDisc()
     {
-        var file = await ControllerDialogs.PickPath(this, $"Choose your {Game.Disc.Name} disc image");
+        var file = await ControllerDialogs.Browse(this, $"Choose your {Game.Disc.Name} disc image", start: null, folder: false);
         if (file == null) return;
         GcDisc disc;
         try { disc = GcDisc.Open(file); }
@@ -1435,7 +1435,7 @@ sealed partial class MainWindow : Window
     {
         if (GameRunning()) { await Dialogs.Message(this, "Close the game first: it reads the cutscenes while it runs."); return; }
         if (!DiscState().ok) { await Dialogs.Message(this, "Set up the GameCube disc first: the cutscenes are checked against its levels."); return; }
-        var file = await ControllerDialogs.PickPath(this, "Choose your Scooby-Doo! Night of 100 Frights PS2 or Xbox disc image");
+        var file = await ControllerDialogs.Browse(this, "Choose your Scooby-Doo! Night of 100 Frights PS2 or Xbox disc image", start: null, folder: false);
         if (file == null) return;
         choosePs2.IsEnabled = removePs2.IsEnabled = false;
         ps2Bar.IsVisible = true;

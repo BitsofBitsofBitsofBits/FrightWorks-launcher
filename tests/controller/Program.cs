@@ -141,11 +141,35 @@ static class LauncherControllerTests
             try
             {
                 var setup = (Task)typeof(MainWindow).GetMethod("ChooseDisc", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(w, null)!;
+                browser = w.navigation.Modal!; Pump();
+                Check(browser != null && browser.Content is MenuScreen && !setup.IsCompleted,
+                      "Disc selection without controller activation bypassed the themed browser.");
+                storage.Attach(browser!);
+                Choose(w, browser!, "Browse with system file picker");
                 storage.Complete(image); Finish(setup);
                 Check(!string.IsNullOrEmpty(problem) && File.ReadAllText(paths.ConfigPath) == before,
                       "An invalid system-picked disc bypassed validation or changed the game's configuration.");
             }
             finally { Dialogs.MessageOverride = null; }
+
+            string boot = Path.Combine(paths.PlayableDisc, "sys", "boot.bin");
+            byte[]? savedBoot = File.Exists(boot) ? File.ReadAllBytes(boot) : null;
+            Directory.CreateDirectory(Path.GetDirectoryName(boot)!);
+            File.WriteAllBytes(boot, System.Text.Encoding.ASCII.GetBytes(GameProfile.Current.Disc.Id));
+            try
+            {
+                var setup = (Task)typeof(MainWindow).GetMethod("ChoosePs2Disc", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(w, null)!;
+                browser = w.navigation.Modal!; Pump();
+                Check(browser != null && browser.Content is MenuScreen && !setup.IsCompleted,
+                      "PS2/Xbox disc selection without controller activation bypassed the themed browser.");
+                Press(w, LauncherButtons.Back); Finish(setup);
+                Check(File.ReadAllText(paths.ConfigPath) == before, "Cancelling PS2/Xbox browsing changed the game's configuration.");
+            }
+            finally
+            {
+                if (savedBoot == null) File.Delete(boot);
+                else File.WriteAllBytes(boot, savedBoot);
+            }
 
             // These are picker results, not connections to a real server or mapped drive.
             foreach (string path in OperatingSystem.IsWindows()

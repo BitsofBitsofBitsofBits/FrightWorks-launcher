@@ -45,8 +45,8 @@ or enter a UNC folder such as `\\server\share` in the Explorer picker's address 
 or sign in to the share in Explorer first if necessary; the launcher uses your current Windows account's access.
 On Linux, use a mounted network share with a filesystem path (a remote URL such as `smb://` is not a disc path).
 
-Mouse and keyboard open the system picker directly. With a controller, the themed browser still offers drive
-tabs and **Type a path**; **Browse with system file picker** opens the same system picker for network locations
+Disc selection always opens the themed browser, whether you use a controller, keyboard or mouse. It offers drive
+tabs and **Type a path**; **Browse with system file picker** explicitly opens the system picker for network locations
 (use a keyboard or mouse there). Cancelling it returns to the themed browser. Disc checks and extraction are
 unchanged: game files are copied into the game's data folder, so the image is not needed afterwards.
 
