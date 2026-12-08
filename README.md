@@ -38,6 +38,18 @@ How it finds and manages games:
 
 It moved here from no100f's `launcher/` folder with its history (2026-12-06).
 
+## Disc images on network drives
+
+The disc-image picker accepts local files and accessible network files. On Windows, choose a mapped network drive
+or enter a UNC folder such as `\\server\share` in the Explorer picker's address bar, then select the image. Connect
+or sign in to the share in Explorer first if necessary; the launcher uses your current Windows account's access.
+On Linux, use a mounted network share with a filesystem path (a remote URL such as `smb://` is not a disc path).
+
+Mouse and keyboard open the system picker directly. With a controller, the themed browser still offers drive
+tabs and **Type a path**; **Browse with system file picker** opens the same system picker for network locations
+(use a keyboard or mouse there). Cancelling it returns to the themed browser. Disc checks and extraction are
+unchanged: game files are copied into the game's data folder, so the image is not needed afterwards.
+
 ## Building
 
 With the .NET 10 SDK:
@@ -88,7 +100,7 @@ dotnet run --project tests\hip-patch -c Release
 | --- | --- |
 | `tests/library` | The catalog (built in, saved, broken), finding installs and their profiles, the home screen with nothing installed, two games and switching games, driven with a made-up controller, the keyboard and the mouse, at several window sizes (made-up installs in the scratch folder). With `--velopack <vpk.exe>` (Windows) also a real install, update and uninstall of a made-up game built from `helper/`, through a local feed; it installs to `%LOCALAPPDATA%\FrightWorks-LibraryTest` with Start menu and Apps entries while it runs, and removes them With `--sdl <folder>` it also starts the real controller library from a packaged launcher's folder. |
 | `tests/layout` | Every page of the real window at several sizes, settings round trips, fault routing (its deliberate errors print to stderr when it passes), and a made-up second game's profile |
-| `tests/controller` | Pad navigation on the home screen (one game) and in the menus, dialogs, sliders, layout matching |
+| `tests/controller` | Pad navigation on the home screen (one game) and in the menus, dialogs, sliders, layout matching; system-picker handoff/cancellation and network filesystem paths with simulated picker results (no native UI or network connection) |
 | `tests/hdr` | The HDR settings window and its values |
 | `tests/removal` | The setup step's "Remove the installed FrightWorks", with a stand-in uninstaller (the real one never runs) |
 | `tests/hip-patch` | Patch mods (`ModPatches/`), the PS2/Xbox cutscene, texture and sound copies; its disc modes and `reference.py` are in no100f's `docs/mod-patches.md` |

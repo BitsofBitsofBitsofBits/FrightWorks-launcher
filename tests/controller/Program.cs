@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using FrightWorks;
@@ -94,6 +95,7 @@ static class LauncherControllerTests
         {
             Pure(config);
             Run(new DataPaths(fixture, game), config);
+            NativePicker(new DataPaths(fixture, game));
             Hdr(new DataPaths(fixture, game), config);
             Check(errors.Count == 0, "Unexpected routed error: " + string.Join("; ", errors.Select(e => e.ToString())));
             Console.WriteLine($"PASS {checks} controller assertions (headless, services disabled; no SDL/game/native UI).");
@@ -101,6 +103,121 @@ static class LauncherControllerTests
         }
         catch (Exception e) { Console.Error.WriteLine(e); return 1; }
         finally { Fault.Override = null; Directory.Delete(fixture, true); }
+    }
+
+    static void NativePicker(DataPaths paths)
+    {
+        var storage = new PickerStorage();
+        var w = new MainWindow(null, paths, false);
+        w.Show(); Pump();
+        storage.Attach(w);
+        string folder = Path.Combine(paths.Root, "network-picker");
+        Directory.CreateDirectory(folder);
+        string image = Path.Combine(folder, "disc with spaces.ISO");
+        File.WriteAllText(image, "synthetic non-game bytes");
+        try
+        {
+            var file = ControllerDialogs.PickPath(w, "Disc on a share", folder, viaController: true);
+            var browser = w.navigation.Modal!; Pump();
+            storage.Attach(browser);
+            Choose(w, browser, "Browse with system file picker");
+            Check(storage.Owner == browser && storage.Options?.Title == "Disc on a share" && storage.Options.AllowMultiple == false,
+                  "The system picker did not open over the themed browser with the original title and single selection.");
+            Check(Path.TrimEndingDirectorySeparator(storage.Start?.LocalPath ?? "") == folder,
+                  "The system picker lost the current folder: " + storage.Start);
+            Check(storage.Options!.FileTypeFilter![0].Patterns!.Contains("*.ISO") &&
+                  storage.Options.FileTypeFilter[1].Patterns!.SequenceEqual(FilePickerFileTypes.All.Patterns!),
+                  "The system picker lost the disc or all-files filters.");
+            storage.Complete(null); Pump();
+            Check(!file.IsCompleted && w.navigation.Modal == browser && Screen(browser).Selected?.Label == "Browse with system file picker",
+                  "Cancelling the system picker closed the browser or lost its selection.");
+            Press(w, LauncherButtons.Confirm);
+            storage.Complete(image); Finish(file);
+            Check(file.Result == image && w.navigation.Modal == null, "A system-picked image was not returned through the themed browser.");
+
+            string before = File.ReadAllText(paths.ConfigPath);
+            string? problem = null;
+            Dialogs.MessageOverride = (_, message) => { problem = message; return Task.CompletedTask; };
+            try
+            {
+                var setup = (Task)typeof(MainWindow).GetMethod("ChooseDisc", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(w, null)!;
+                storage.Complete(image); Finish(setup);
+                Check(!string.IsNullOrEmpty(problem) && File.ReadAllText(paths.ConfigPath) == before,
+                      "An invalid system-picked disc bypassed validation or changed the game's configuration.");
+            }
+            finally { Dialogs.MessageOverride = null; }
+
+            // These are picker results, not connections to a real server or mapped drive.
+            foreach (string path in OperatingSystem.IsWindows()
+                         ? new[] { @"\\server\share\disc with spaces #1.iso", @"Z:\disc with spaces #1.ciso" }
+                         : new[] { "/mnt/share/disc with spaces #1.iso" })
+            {
+                file = ControllerDialogs.PickPath(w, "Network image", viaController: false);
+                storage.Complete(path); Finish(file);
+                Check(file.Result == path, "The native picker changed a network filesystem path.");
+            }
+            file = ControllerDialogs.PickPath(w, "Mod archive", viaController: true, start: folder,
+                                               extensions: new[] { ".zip" }, typeName: "Mod zip");
+            browser = w.navigation.Modal!; Pump();
+            storage.Attach(browser);
+            Choose(w, browser, "Browse with system file picker");
+            Check(storage.Options!.FileTypeFilter![0].Name == "Mod zip" &&
+                  storage.Options.FileTypeFilter[0].Patterns!.SequenceEqual(new[] { "*.zip", "*.ZIP" }),
+                  "The system picker escape lost the caller's custom file filter.");
+            storage.Complete(null); Pump();
+            Press(w, LauncherButtons.Back); Finish(file);
+            Check(file.Result == null, "Cancelling both browsers returned a file.");
+
+            file = ControllerDialogs.PickPath(w, "Remote URL", viaController: false);
+            storage.Complete("smb://server/share/disc.iso");
+            try { Finish(file); Check(false, "A remote URL without a filesystem path was accepted."); }
+            catch (IOException e) { Check(e.Message.Contains("filesystem path"), "A remote URL did not explain the missing filesystem path."); }
+        }
+        finally { w.Close(); Pump(); }
+    }
+
+    // Only the native dialog is replaced: the real picker routing, filters and filesystem-path conversion still run.
+    sealed class PickerStorage
+    {
+        public TopLevel? Owner;
+        public FilePickerOpenOptions? Options;
+        public Uri? Start;
+        TaskCompletionSource<IReadOnlyList<IStorageFile>> pending = new();
+        public void Attach(TopLevel topLevel)
+        {
+            var provider = DispatchProxy.Create<IStorageProvider, StorageCall>();
+            ((StorageCall)provider).Call = (method, args) =>
+            {
+                if (method.Name == nameof(IStorageProvider.TryGetFolderFromPathAsync))
+                {
+                    Start = (Uri)args![0]!;
+                    return Task.FromResult<IStorageFolder?>(null);
+                }
+                if (method.Name == nameof(IStorageProvider.OpenFilePickerAsync))
+                {
+                    Owner = topLevel;
+                    Options = (FilePickerOpenOptions)args![0]!;
+                    pending = new();
+                    return pending.Task;
+                }
+                throw new NotSupportedException(method.Name);
+            };
+            typeof(TopLevel).GetField("_storageProvider", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(topLevel, provider);
+        }
+        public void Complete(string? path)
+        {
+            if (path == null) { pending.SetResult(Array.Empty<IStorageFile>()); return; }
+            var file = DispatchProxy.Create<IStorageFile, StorageCall>();
+            ((StorageCall)file).Call = (method, _) => method.Name == "get_Path" ? new Uri(path) : throw new NotSupportedException(method.Name);
+            pending.SetResult(new[] { file });
+        }
+    }
+
+    // Avalonia's storage interfaces have runtime-only members, so use a proxy rather than implement them in C#.
+    public class StorageCall : DispatchProxy
+    {
+        public Func<MethodInfo, object?[]?, object?> Call = (_, _) => throw new NotSupportedException();
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => Call(targetMethod!, args);
     }
 
     // The HDR window (#116) with the pad (#115): the Display page's button opens it as a registered modal, the left stick

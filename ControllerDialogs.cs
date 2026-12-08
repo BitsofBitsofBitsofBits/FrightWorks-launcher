@@ -7,7 +7,8 @@ using Avalonia.Platform.Storage;
 
 namespace FrightWorks;
 
-// Controller-originated flows use local themed browsers. Mouse/keyboard retain the native storage provider/portal.
+// Controller-originated flows use themed browsers, with a way out to the native picker for network locations.
+// Mouse/keyboard retain the native storage provider/portal.
 static class ControllerDialogs
 {
     // A borderless popup: no operating-system title bar or frame, so it reads as the launcher's own dropdown. The themed
@@ -136,11 +137,12 @@ static class ControllerDialogs
                 new FilePickerFileType(typeName) { Patterns = extensions.SelectMany(e => new[] { "*" + e, "*" + e.ToUpperInvariant() }).ToArray() },
                 FilePickerFileTypes.All,
             },
+            SuggestedStartLocation = start != null && Directory.Exists(start) ? await owner.StorageProvider.TryGetFolderFromPathAsync(start) : null,
         });
         return files.Count == 0 ? null : Local(files[0]);
 
         static string Local(IStorageItem item) => item.TryGetLocalPath() ??
-            throw new IOException("The selected item has no local filesystem path. Choose a local folder or file.");
+            throw new IOException("The selected item has no filesystem path. Choose a local file or folder, a mapped drive or a mounted network share.");
     }
 
     static readonly string[] DiscExtensions = { ".iso", ".gcm", ".ciso" };
@@ -283,6 +285,10 @@ static class ControllerDialogs
                 page.Children.Add(new ActionRow(place, () => Open(at, null), "Open", at));
             }
             page.Children.Add(new ActionRow("Type a path", () => TypePath().Watch(), "Type", "Type the path of a folder" + (folder ? "" : " or a file") + "."));
+            if (!folder)
+                page.Children.Add(new ActionRow("Browse with system file picker", () => SystemPicker().Watch(), "Browse",
+                    "Use the operating system's file picker for local files or network locations. On Windows, choose a mapped network drive " +
+                    "or enter a UNC path such as \\\\server\\share in the address bar. Requires a keyboard or mouse."));
             if (folder && error == null) page.Children.Add(new ActionRow("New folder", () => NewFolder().Watch(), "Create", "Make a folder in " + path + "."));
             else if (!folder)
             {
@@ -332,6 +338,14 @@ static class ControllerDialogs
             if (!Directory.Exists(current)) { await Dialogs.Message(dialog, "The folder no longer exists."); return; }
             answer = current;
             dialog.Close();
+        }
+
+        async Task SystemPicker()
+        {
+            var file = await PickPath(dialog, title, tabs[screen.SelectedTab].Current, viaController: false,
+                                      extensions: extensions, typeName: typeName);
+            if (file != null) await Pick(file);
+            else Reselect("Browse with system file picker");
         }
 
         async Task TypePath()
